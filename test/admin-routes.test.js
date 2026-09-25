@@ -1744,11 +1744,13 @@ function fakeSquareOrderTotals(order = {}) {
     gross_sales_money: { amount: Number(line.base_price_money?.amount ?? 0) * Number(line.quantity ?? 1), currency: 'USD' },
   }));
   const gross = lineItems.reduce((sum, line) => sum + line.gross_sales_money.amount, 0);
-  const tax = order.taxes?.length ? Math.round(gross * FAKE_SQUARE_TAX_RATE) : 0;
+  const taxed = order.taxes?.length || order.pricing_options?.auto_apply_taxes;
+  const tax = taxed ? Math.round(gross * FAKE_SQUARE_TAX_RATE) : 0;
   return {
     ...order,
     line_items: lineItems,
-    taxes: (order.taxes ?? []).map(t => ({ ...t, name: 'Test Sales Tax', percentage: '10', applied_money: { amount: tax, currency: 'USD' } })),
+    taxes: (order.taxes?.length ? order.taxes : (taxed ? [{ uid: 'auto', catalog_object_id: 'TAX_TEST' }] : []))
+      .map(t => ({ ...t, name: 'Test Sales Tax', percentage: '10', applied_money: { amount: tax, currency: 'USD' } })),
     total_tax_money: { amount: tax, currency: 'USD' },
     total_money: { amount: gross + tax, currency: 'USD' },
   };

@@ -38,6 +38,9 @@ export async function createSquareOrder({ items = [], orderCode, customer = {}, 
         reference_id: orderCode,
         metadata,
         line_items: lineItems,
+        // Apply each catalog item's own Square taxes, exactly like the register.
+        // Without this the Orders API charges $0 tax on web orders.
+        pricing_options: { auto_apply_taxes: true },
       },
     },
   });

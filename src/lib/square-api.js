@@ -460,14 +460,24 @@ async function rvOrderTaxes({ quote, env, fetchImpl }) {
 
 async function buildRvSquareOrder({ hold, bookingCode = null, env, fetchImpl }) {
   const squareConfig = validateSquareCheckoutConfig({ ...env, checkoutSurface: 'payment-link' });
+  const lineItems = createRvLineItems(hold, {
+    extraVehicleCatalogObjectId: extraVehicleCatalogObjectId(env),
+  });
   const order = {
     location_id: squareConfig.locationId,
-    line_items: createRvLineItems(hold, {
-      extraVehicleCatalogObjectId: extraVehicleCatalogObjectId(env),
-    }),
-    taxes: await rvOrderTaxes({ quote: hold.quote, env, fetchImpl }),
+    line_items: lineItems,
   };
-  if (!order.taxes.length) delete order.taxes;
+  const explicitTaxIds = parseIdList(readSquareValue(env, 'rvTaxIds'));
+  if (!explicitTaxIds.length && lineItems.every(line => line.catalog_object_id)) {
+    // Every line is a Square catalog item: let Square apply each item's own
+    // taxes, the same way the register does in person.
+    order.pricing_options = { auto_apply_taxes: true };
+  } else {
+    // Custom-amount lines (no catalog item) or pinned tax ids: apply the
+    // location's Square taxes to the whole order.
+    const taxes = await rvOrderTaxes({ quote: hold.quote, env, fetchImpl });
+    if (taxes.length) order.taxes = taxes;
+  }
   if (bookingCode) {
     order.reference_id = bookingCode;
     order.metadata = {
@@ -535,7 +545,11 @@ export async function priceRvQuoteWithSquare({ quote, env = {}, fetchImpl = glob
     fetchImpl,
   });
   if (!result.order?.total_money) throw new Error('Square did not return a price for this stay.');
-  return applySquareOrderPricing(quote, result.order);
+  const priced = applySquareOrderPricing(quote, result.order);
+  if (priced.taxCents <= 0 && priced.subtotalCents + priced.feeCents > 0 && !isTruthy(readSquareValue(env, 'rvTaxExempt'))) {
+    throw new RvTaxNotConfiguredError('Square charged no tax on this RV stay, so checkout is paused. In Square, turn on tax for the RV site items (Items → the RV item → Taxes), then try again.');
+  }
+  return priced;
 }
 
 function parseIdList(value) {

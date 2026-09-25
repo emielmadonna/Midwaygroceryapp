@@ -357,7 +357,9 @@ test('checkout sends RV nightly SKU as a Square catalog line item', async () => 
   assert.equal(requestBody.order.location_id, 'location');
   assert.equal(requestBody.order.reference_id, 'MW-ABC123');
   assert.equal(requestBody.pre_populated_data, undefined);
-  assert.deepEqual(requestBody.order.taxes, [{ uid: 'tax-TAX_WA', catalog_object_id: 'TAX_WA', scope: 'ORDER' }]);
+  // Catalog RV items get their own Square taxes, same as the register.
+  assert.deepEqual(requestBody.order.pricing_options, { auto_apply_taxes: true });
+  assert.equal(requestBody.order.taxes, undefined);
   assert.deepEqual(requestBody.order.line_items[0], {
     name: 'RV Site 01',
     note: '2026-06-01 to 2026-06-03 · RV-50A-NIGHT',
@@ -463,6 +465,9 @@ test('checkout sends a custom amount line item when no Square catalog variation 
 
   assert.equal(requestBody.order.line_items[0].quantity, '3');
   assert.equal(requestBody.order.line_items[0].catalog_object_id, undefined);
+  // No catalog item to carry tax, so the location's Square tax is applied to the order.
+  assert.deepEqual(requestBody.order.taxes, [{ uid: 'tax-TAX_WA', catalog_object_id: 'TAX_WA', scope: 'ORDER' }]);
+  assert.equal(requestBody.order.pricing_options, undefined);
   assert.deepEqual(requestBody.order.line_items[0].base_price_money, {
     amount: 5800,
     currency: 'USD',
@@ -601,7 +606,7 @@ test('web payment calls Square Payments API with tokenized source id', async () 
 
   assert.equal(requests[0].url, 'https://connect.squareup.com/v2/orders');
   assert.equal(requests[0].body.order.line_items[0].catalog_object_id, 'SQUARE_VARIATION_50A');
-  assert.deepEqual(requests[0].body.order.taxes, [{ uid: 'tax-TAX_WA', catalog_object_id: 'TAX_WA', scope: 'ORDER' }]);
+  assert.deepEqual(requests[0].body.order.pricing_options, { auto_apply_taxes: true });
   assert.equal(requests[1].url, 'https://connect.squareup.com/v2/payments');
   assert.deepEqual(requests[1].body, {
     idempotency_key: 'payment-key-123',
@@ -913,4 +918,18 @@ test('applySquareOrderPricing keeps Square numbers even when local math disagree
   });
   assert.equal(priced.taxCents, 420);
   assert.equal(priced.totalCents, 5420);
+});
+
+test('RV pricing refuses when Square returns no tax for catalog RV items', async () => {
+  await assert.rejects(
+    () => priceRvQuoteWithSquare({
+      quote: { siteId: 'rv-01', siteNumber: '01', startDate: '2026-06-01', endDate: '2026-06-03', nights: 2, nightlyPriceCents: 5800, squareCatalogObjectId: 'VAR_NO_TAX', currency: 'USD' },
+      env: { accessToken: 'token', locationId: 'location', environment: 'production', nodeEnv: 'production' },
+      fetchImpl: withSquareTaxes(async () => ({
+        ok: true,
+        json: async () => ({ order: { line_items: [{ metadata: { rv_site_id: 'rv-01' }, gross_sales_money: { amount: 11600 } }], total_tax_money: { amount: 0 }, total_money: { amount: 11600, currency: 'USD' } } }),
+      })),
+    }),
+    error => error.code === 'RV_TAX_NOT_CONFIGURED',
+  );
 });
