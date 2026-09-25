@@ -6,6 +6,7 @@ import express from 'express';
 import { createApiRouter } from '../src/api/routes.js';
 import { createMidwayHarness } from '../src/lib/midway-harness.js';
 import { createTenantConfig } from '../src/lib/tenant-config.js';
+import { clearRvTaxCache } from '../src/lib/square-api.js';
 
 const baseEnv = {
   NODE_ENV: 'test',
@@ -252,7 +253,11 @@ test('owner can create an admin Square payment link for multiple sites', async (
     assert.equal(checkout.status, 201);
     assert.equal(checkout.body.data.checkout.checkoutUrl, 'https://square.test/admin-checkout-multi');
     assert.deepEqual(checkout.body.data.hold.quote.siteIds, ['rv-03', 'rv-11']);
-    assert.equal(checkout.body.data.hold.quote.totalCents, 18000);
+    // $180 stay + 10% tax, as priced by (fake) Square — never computed locally.
+    assert.equal(checkout.body.data.hold.quote.totalCents, 19800);
+    assert.equal(checkout.body.data.hold.quote.taxCents, 1800);
+    assert.equal(checkout.body.data.hold.quote.pricedBy, 'square');
+    assert.deepEqual(requestBody.order.taxes, [{ uid: 'tax-TAX_TEST', catalog_object_id: 'TAX_TEST', scope: 'ORDER' }]);
     assert.equal(requestBody.order.line_items.length, 3);
     assert.equal(requestBody.order.metadata.rv_site_ids, 'rv-03,rv-11');
 
@@ -456,8 +461,9 @@ test('public checkout supports multiple sites, license upload, extra cars, and S
       },
     });
     assert.equal(checkout.status, 200);
-    assert.equal(checkout.body.data.hold.quote.totalCents, 9500);
-    assert.equal(checkout.body.data.checkout.amountCents, 9500);
+    assert.equal(checkout.body.data.hold.quote.totalCents, 10450);
+    assert.equal(checkout.body.data.hold.quote.taxCents, 950);
+    assert.equal(checkout.body.data.checkout.amountCents, 10450);
     assert.deepEqual(checkout.body.data.hold.quote.siteIds, ['rv-03', 'rv-11']);
 
     const uploaded = await api(server, `/api/bookings/${checkout.body.data.bookingCode}/driver-license`, {
@@ -483,10 +489,10 @@ test('public checkout supports multiple sites, license upload, extra cars, and S
     assert.equal(paid.status, 200);
     assert.equal(paid.body.data.booking.status, 'confirmed');
     assert.deepEqual(paid.body.data.booking.rvSiteIds, ['rv-03', 'rv-11']);
-    assert.equal(paid.body.data.booking.totalCents, 9500);
+    assert.equal(paid.body.data.booking.totalCents, 10450);
 
     const payment = squareRequests.find(request => request.url.endsWith('/v2/payments')).body;
-    assert.equal(payment.amount_money.amount, 9500);
+    assert.equal(payment.amount_money.amount, 10450);
     assert.equal(payment.idempotency_key, 'payment-multi-site-attempt');
     assert.equal(payment.verification_token, 'multi-site-buyer-token');
   } finally {
@@ -697,6 +703,7 @@ test('checkout reads Square and Instagram settings from tenant config', async ()
     },
     providers: {
       square: {
+        accessToken: 'demo-token',
         applicationId: 'demo-app',
         locationId: 'demo-location',
         environment: 'sandbox',
@@ -1701,6 +1708,7 @@ async function createTestServer({
   store = createMidwayHarness({ env, tenantConfig: createTestTenantConfig() }),
   fetchImpl,
   platformProviderConfigs,
+  squareTaxes,
 } = {}) {
   const app = express();
   app.use(express.json({
@@ -1711,7 +1719,7 @@ async function createTestServer({
   app.use('/api', createApiRouter({
     env,
     store,
-    fetchImpl,
+    fetchImpl: withFakeSquarePricing(fetchImpl ?? globalThis.fetch, squareTaxes),
     platformProviderConfigs,
   }));
 
@@ -1723,6 +1731,56 @@ async function createTestServer({
   return {
     url: `http://127.0.0.1:${port}`,
     close: () => new Promise(resolve => listener.close(resolve)),
+  };
+}
+
+// Stands in for Square's tax catalog and order calculator so route tests
+// exercise the real "Square prices the stay" flow. 10% keeps the math obvious.
+const FAKE_SQUARE_TAX_RATE = 0.1;
+
+function fakeSquareOrderTotals(order = {}) {
+  const lineItems = (order.line_items ?? []).map(line => ({
+    ...line,
+    gross_sales_money: { amount: Number(line.base_price_money?.amount ?? 0) * Number(line.quantity ?? 1), currency: 'USD' },
+  }));
+  const gross = lineItems.reduce((sum, line) => sum + line.gross_sales_money.amount, 0);
+  const tax = order.taxes?.length ? Math.round(gross * FAKE_SQUARE_TAX_RATE) : 0;
+  return {
+    ...order,
+    line_items: lineItems,
+    taxes: (order.taxes ?? []).map(t => ({ ...t, name: 'Test Sales Tax', percentage: '10', applied_money: { amount: tax, currency: 'USD' } })),
+    total_tax_money: { amount: tax, currency: 'USD' },
+    total_money: { amount: gross + tax, currency: 'USD' },
+  };
+}
+
+const FAKE_SQUARE_TAXES = [{ type: 'TAX', id: 'TAX_TEST', present_at_all_locations: true, tax_data: { name: 'Test Sales Tax', percentage: '10', enabled: true } }];
+
+function withFakeSquarePricing(inner, taxes = FAKE_SQUARE_TAXES) {
+  clearRvTaxCache();
+  return async (url, options = {}) => {
+    const path = String(url);
+    if (path.includes('/v2/catalog/search')) {
+      const body = JSON.parse(options.body || '{}');
+      if (body.object_types?.includes('TAX')) {
+        return { ok: true, json: async () => ({ objects: taxes }) };
+      }
+    }
+    if (path.endsWith('/v2/orders/calculate')) {
+      const body = JSON.parse(options.body || '{}');
+      return { ok: true, json: async () => ({ order: fakeSquareOrderTotals(body.order) }) };
+    }
+    const response = await inner(url, options);
+    if (path.endsWith('/v2/orders') || path.endsWith('/v2/online-checkout/payment-links')) {
+      const body = JSON.parse(options.body || '{}');
+      const data = await response.json();
+      const priced = fakeSquareOrderTotals(body.order);
+      if (data.order && !data.order.total_money) data.order = { ...priced, ...data.order, total_money: priced.total_money, total_tax_money: priced.total_tax_money };
+      const related = data.related_resources?.orders?.[0];
+      if (related && !related.total_money) data.related_resources.orders[0] = { ...priced, ...related };
+      return { ...response, ok: response.ok, status: response.status, json: async () => data };
+    }
+    return response;
   };
 }
 
@@ -2260,6 +2318,96 @@ test('customer cancel rejects mismatched credentials', async () => {
       body: { phone: '(555) 010-9900', email: 'wrong@example.com' },
     });
     assert.equal(result.status, 403);
+  } finally {
+    await server.close();
+  }
+});
+
+// ─── tax: Square is the source of truth ─────────────────────────────────────
+
+test('public checkout refuses to take payment when Square has no sales tax set up', async () => {
+  const store = createMidwayHarness({ env: baseEnv, tenantConfig: createTestTenantConfig() });
+  await store.upsertProviderConnection(squareProviderConnection());
+  const server = await createTestServer({ store, squareTaxes: [] });
+  try {
+    const checkout = await api(server, '/api/bookings/checkout', {
+      method: 'POST',
+      body: {
+        siteId: 'rv-03',
+        startDate: '2026-08-20',
+        endDate: '2026-08-22',
+        customer: { name: 'No Tax Guest', phone: '555-0199' },
+      },
+    });
+    assert.equal(checkout.status, 409);
+    assert.match(checkout.body.error.message, /Sales tax is not set up in Square/);
+
+    // The hold is released so the site is not stuck.
+    const available = await api(server, '/api/public/bootstrap?startDate=2026-08-20&endDate=2026-08-22');
+    assert.equal(available.body.data.rvAvailability.includes('rv-03'), true);
+  } finally {
+    await server.close();
+  }
+});
+
+test('public quote and checkout carry Square tax into the stored booking', async () => {
+  const store = createMidwayHarness({ env: baseEnv, tenantConfig: createTestTenantConfig() });
+  await store.upsertProviderConnection(squareProviderConnection());
+  const server = await createTestServer({ store });
+  try {
+    const quote = await api(server, '/api/bookings/quote', {
+      method: 'POST',
+      body: { siteId: 'rv-03', startDate: '2026-08-24', endDate: '2026-08-26' },
+    });
+    assert.equal(quote.status, 200);
+    assert.equal(quote.body.data.pricedBy, 'square');
+    assert.equal(quote.body.data.taxCents > 0, true);
+    assert.equal(quote.body.data.totalCents, quote.body.data.subtotalCents + quote.body.data.feeCents + quote.body.data.taxCents);
+
+    const checkout = await api(server, '/api/bookings/checkout', {
+      method: 'POST',
+      body: {
+        siteId: 'rv-03',
+        startDate: '2026-08-24',
+        endDate: '2026-08-26',
+        customer: { name: 'Tax Guest', phone: '555-0198' },
+      },
+    });
+    assert.equal(checkout.status, 200);
+    assert.equal(checkout.body.data.checkout.amountCents, quote.body.data.totalCents);
+    const booking = await store.getBooking(checkout.body.data.bookingCode);
+    assert.equal(booking.taxCents, quote.body.data.taxCents);
+    assert.equal(booking.totalCents, quote.body.data.totalCents);
+  } finally {
+    await server.close();
+  }
+});
+
+test('customer edit preview returns Square-priced totals without changing the booking', async () => {
+  const store = createMidwayHarness({ env: baseEnv, tenantConfig: createTestTenantConfig() });
+  await store.upsertProviderConnection(squareProviderConnection());
+  const server = await createTestServer({ store });
+  try {
+    const owner = await login(server, 'owner@midway.local', 'owner-pass');
+    const booking = await createConfirmedBooking(server, owner.token);
+    assert.equal(booking.taxCents > 0, true);
+    const result = await api(server, `/api/bookings/${booking.bookingCode}/edit`, {
+      method: 'POST',
+      body: {
+        phone: '(555) 010-9900',
+        email: 'editguest@example.com',
+        startDate: booking.startDate,
+        endDate: booking.endDate,
+        vehicles: 2,
+        preview: true,
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.data.preview, true);
+    // Extra vehicle ($10) plus Square's 10% tax on it.
+    assert.equal(result.body.data.diffCents, 1100);
+    const unchanged = await store.getBooking(booking.bookingCode);
+    assert.equal(unchanged.vehicles, 1);
   } finally {
     await server.close();
   }

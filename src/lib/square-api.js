@@ -391,6 +391,172 @@ export function normalizeSquareCatalogItemsForInventory(objects = []) {
   return rows.filter(row => row.squareItemId && row.squareVariationId && row.name);
 }
 
+// ─── RV pricing: Square is the source of truth ─────────────────────────────
+// Midway never computes tax itself. Every RV quote that can turn into a charge
+// is sent to Square's order calculator with the location's Square-configured
+// taxes, and the booking stores exactly what Square returns. If Square has no
+// tax for the location we refuse to price the stay rather than silently
+// charging $0 tax (the bug this replaced: tax was hard-coded to 0).
+
+const RV_TAX_CACHE_TTL_MS = 5 * 60 * 1000;
+const rvTaxCache = new Map();
+
+export class RvTaxNotConfiguredError extends Error {
+  constructor(message = 'Sales tax is not set up in Square for this location, so RV checkout is paused. Add the tax in Square (Items → Taxes), then try again.') {
+    super(message);
+    this.name = 'RvTaxNotConfiguredError';
+    this.code = 'RV_TAX_NOT_CONFIGURED';
+    this.status = 409;
+  }
+}
+
+export function clearRvTaxCache() {
+  rvTaxCache.clear();
+}
+
+// Which Square taxes apply to RV stays. Explicit ids (SQUARE_RV_TAX_IDS) win;
+// otherwise every enabled Square tax at this location applies — the same set
+// the register charges.
+export async function resolveRvSquareTaxes({ env = {}, fetchImpl = globalThis.fetch } = {}) {
+  const locationId = readSquareValue(env, 'locationId');
+  const explicitIds = parseIdList(readSquareValue(env, 'rvTaxIds'));
+  const cacheKey = `${readSquareValue(env, 'environment') || 'sandbox'}:${locationId}:${explicitIds.join(',')}`;
+  const cached = rvTaxCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.taxes;
+
+  const objects = explicitIds.length
+    ? (await squareRequest('/v2/catalog/batch-retrieve', {
+      method: 'POST',
+      body: { object_ids: explicitIds, include_related_objects: false },
+      env,
+      fetchImpl,
+    })).objects ?? []
+    : await searchSquareCatalogObjects({ objectTypes: ['TAX'], limit: 1000, env, fetchImpl });
+
+  const taxes = objects
+    .filter(object => object?.type === 'TAX' && !object.is_deleted)
+    .filter(object => object.tax_data?.enabled !== false)
+    .filter(object => isPresentAtLocation(object, locationId))
+    .map(object => ({
+      id: object.id,
+      name: object.tax_data?.name || 'Tax',
+      percentage: object.tax_data?.percentage ?? null,
+      inclusionType: object.tax_data?.inclusion_type || 'ADDITIVE',
+    }));
+
+  rvTaxCache.set(cacheKey, { taxes, expiresAt: Date.now() + RV_TAX_CACHE_TTL_MS });
+  return taxes;
+}
+
+async function rvOrderTaxes({ quote, env, fetchImpl }) {
+  const ids = Array.isArray(quote?.squareTaxIds) && quote.squareTaxIds.length
+    ? quote.squareTaxIds
+    : (await resolveRvSquareTaxes({ env, fetchImpl })).map(tax => tax.id);
+  if (!ids.length && !isTruthy(readSquareValue(env, 'rvTaxExempt'))) {
+    throw new RvTaxNotConfiguredError();
+  }
+  return ids.map(id => ({ uid: `tax-${id}`.slice(0, 60), catalog_object_id: id, scope: 'ORDER' }));
+}
+
+async function buildRvSquareOrder({ hold, bookingCode = null, env, fetchImpl }) {
+  const squareConfig = validateSquareCheckoutConfig({ ...env, checkoutSurface: 'payment-link' });
+  const order = {
+    location_id: squareConfig.locationId,
+    line_items: createRvLineItems(hold, {
+      extraVehicleCatalogObjectId: extraVehicleCatalogObjectId(env),
+    }),
+    taxes: await rvOrderTaxes({ quote: hold.quote, env, fetchImpl }),
+  };
+  if (!order.taxes.length) delete order.taxes;
+  if (bookingCode) {
+    order.reference_id = bookingCode;
+    order.metadata = {
+      booking_code: bookingCode,
+      hold_id: hold.id || '',
+      rv_site_id: hold.rvSiteId || '',
+      rv_site_ids: (hold.rvSiteIds ?? hold.siteIds ?? hold.quote?.siteIds ?? [hold.rvSiteId]).filter(Boolean).join(','),
+    };
+  }
+  return order;
+}
+
+// Overlay Square's numbers on a local quote. Only Square's totals are kept.
+export function applySquareOrderPricing(quote, order = {}) {
+  const lines = Array.isArray(order.line_items) ? order.line_items : [];
+  const feeCents = lines
+    .filter(line => line.metadata?.fee_type === 'extra_vehicle')
+    .reduce((sum, line) => sum + Number(line.gross_sales_money?.amount ?? 0), 0);
+  const grossCents = lines.reduce((sum, line) => sum + Number(line.gross_sales_money?.amount ?? 0), 0);
+  const taxCents = Number(order.total_tax_money?.amount ?? 0);
+  const totalCents = Number(order.total_money?.amount ?? 0);
+  const siteLineGross = new Map(lines
+    .filter(line => !line.metadata?.fee_type && line.metadata?.rv_site_id)
+    .map(line => [line.metadata.rv_site_id, Number(line.gross_sales_money?.amount ?? 0)]));
+
+  return {
+    ...quote,
+    sites: Array.isArray(quote.sites)
+      ? quote.sites.map(site => (siteLineGross.has(site.siteId) ? { ...site, subtotalCents: siteLineGross.get(site.siteId) } : site))
+      : quote.sites,
+    subtotalCents: grossCents - feeCents,
+    feeCents,
+    extraVehicleFeeCents: feeCents,
+    taxCents,
+    totalCents,
+    currency: order.total_money?.currency ?? quote.currency ?? 'USD',
+    taxes: (order.taxes ?? []).map(tax => ({
+      squareTaxId: tax.catalog_object_id ?? null,
+      name: tax.name ?? 'Tax',
+      percentage: tax.percentage ?? null,
+      amountCents: Number(tax.applied_money?.amount ?? 0),
+    })),
+    squareTaxIds: (order.taxes ?? []).map(tax => tax.catalog_object_id).filter(Boolean),
+    pricedBy: 'square',
+  };
+}
+
+// Price an RV quote with Square's order calculator. Nothing is created in
+// Square; this only asks Square what it will charge.
+export async function priceRvQuoteWithSquare({ quote, env = {}, fetchImpl = globalThis.fetch } = {}) {
+  if (!quote) throw new Error('Quote is required.');
+  const hold = {
+    id: 'quote',
+    rvSiteId: quote.siteId,
+    rvSiteIds: quote.siteIds ?? [quote.siteId],
+    startDate: quote.startDate,
+    endDate: quote.endDate,
+    quote: { ...quote, squareTaxIds: null },
+  };
+  const order = await buildRvSquareOrder({ hold, env, fetchImpl });
+  const result = await squareRequest('/v2/orders/calculate', {
+    method: 'POST',
+    body: { order },
+    env,
+    fetchImpl,
+  });
+  if (!result.order?.total_money) throw new Error('Square did not return a price for this stay.');
+  return applySquareOrderPricing(quote, result.order);
+}
+
+function parseIdList(value) {
+  if (!value) return [];
+  const list = Array.isArray(value) ? value : String(value).split(',');
+  return list.map(item => String(item).trim()).filter(Boolean);
+}
+
+function isTruthy(value) {
+  return value === true || /^(1|true|yes)$/i.test(String(value ?? '').trim());
+}
+
+function isPresentAtLocation(object, locationId) {
+  if (!locationId) return true;
+  if (Array.isArray(object.absent_at_location_ids) && object.absent_at_location_ids.includes(locationId)) return false;
+  if (object.present_at_all_locations === false) {
+    return Array.isArray(object.present_at_location_ids) && object.present_at_location_ids.includes(locationId);
+  }
+  return true;
+}
+
 export async function createRvCheckoutPaymentLink({
   hold,
   bookingCode,
@@ -418,19 +584,7 @@ export async function createRvCheckoutPaymentLink({
     idempotency_key: `rv-${hold.id}`,
     description,
     payment_note: bookingCode,
-    order: {
-      location_id: squareConfig.locationId,
-      reference_id: bookingCode,
-      metadata: {
-        booking_code: bookingCode,
-        hold_id: hold.id,
-        rv_site_id: hold.rvSiteId,
-        rv_site_ids: (hold.rvSiteIds ?? hold.siteIds ?? hold.quote.siteIds ?? [hold.rvSiteId]).join(','),
-      },
-      line_items: createRvLineItems(hold, {
-        extraVehicleCatalogObjectId: extraVehicleCatalogObjectId(env),
-      }),
-    },
+    order: await buildRvSquareOrder({ hold, bookingCode, env, fetchImpl }),
     checkout_options: {
       ask_for_shipping_address: false,
       redirect_url: redirectUrl,
@@ -453,11 +607,14 @@ export async function createRvCheckoutPaymentLink({
     throw new Error('Square did not return a payment link URL.');
   }
 
+  const squareOrder = result.related_resources?.orders?.[0] ?? null;
   return {
     mode: 'square',
     paymentLinkId: result.payment_link?.id,
-    orderId: result.related_resources?.orders?.[0]?.id,
+    orderId: squareOrder?.id ?? result.payment_link?.order_id,
     checkoutUrl: result.payment_link?.url,
+    // What Square will actually charge — callers store this, not a local guess.
+    quote: squareOrder?.total_money ? applySquareOrderPricing(hold.quote, squareOrder) : null,
   };
 }
 
@@ -480,6 +637,10 @@ export function createRvWebPaymentSession({
   }
   if (nodeEnv === 'production' && squareEnvironment !== 'production') {
     throw new Error('Square checkout is not configured: Square environment must be production when the platform is running in production.');
+  }
+
+  if (hold.quote?.pricedBy !== 'square') {
+    throw new Error('This stay has not been priced by Square yet, so it cannot be charged. Please try again.');
   }
 
   return {
@@ -511,18 +672,30 @@ export async function createSquareWebPayment({
 
   const squareConfig = validateSquareCheckoutConfig(env);
   const paymentIdempotencyKey = squareIdempotencyKey(idempotencyKey || `payment-${booking.bookingCode}`, 'payment');
-  const orderId = booking.squareOrderId || await createRvOrderForBooking({
-    booking,
-    env,
-    fetchImpl,
-    idempotencyKey: paymentIdempotencyKey,
-  });
+  const squareOrder = booking.squareOrderId
+    ? (await squareRequest(`/v2/orders/${encodeURIComponent(booking.squareOrderId)}`, { env, fetchImpl })).order
+    : await createRvOrderForBooking({
+      booking,
+      env,
+      fetchImpl,
+      idempotencyKey: paymentIdempotencyKey,
+      returnOrder: true,
+    });
+  const orderId = squareOrder?.id ?? null;
+  // Square's order total (price + Square-calculated tax) is the amount charged.
+  const squareTotalCents = Number(squareOrder?.total_money?.amount ?? NaN);
+  if (!Number.isInteger(squareTotalCents) || squareTotalCents <= 0) {
+    throw new Error('Square did not return a total for this booking.');
+  }
+  if (squareTotalCents !== amountCents) {
+    throw new Error(`The price changed in Square (now ${formatCents(squareTotalCents)}, quoted ${formatCents(amountCents)}). Please start the booking again to see the current total.`);
+  }
   const payload = {
     idempotency_key: paymentIdempotencyKey,
     source_id: sourceId,
     amount_money: {
-      amount: amountCents,
-      currency: booking.currency || 'USD',
+      amount: squareTotalCents,
+      currency: squareOrder.total_money.currency || booking.currency || 'USD',
     },
     location_id: squareConfig.locationId,
     order_id: orderId || undefined,
@@ -558,37 +731,29 @@ export async function createRvOrderForBooking({
   env = {},
   fetchImpl = globalThis.fetch,
   idempotencyKey,
+  returnOrder = false,
 } = {}) {
   if (!booking) throw new Error('Booking is required.');
 
-  const squareConfig = validateSquareCheckoutConfig({
-    ...env,
-    checkoutSurface: 'payment-link',
-  });
   const hold = holdFromBooking(booking);
+  const order = await buildRvSquareOrder({ hold, bookingCode: booking.bookingCode, env, fetchImpl });
+  order.metadata.hold_id = booking.holdId || '';
   const result = await squareRequest('/v2/orders', {
     method: 'POST',
     env,
     fetchImpl,
     body: {
       idempotency_key: squareIdempotencyKey(`${idempotencyKey || `payment-${booking.bookingCode}`}-order`, 'order'),
-      order: {
-        location_id: squareConfig.locationId,
-        reference_id: booking.bookingCode,
-        metadata: {
-          booking_code: booking.bookingCode,
-          hold_id: booking.holdId || '',
-          rv_site_id: booking.rvSiteId || '',
-          rv_site_ids: (booking.rvSiteIds ?? booking.siteIds ?? [booking.rvSiteId].filter(Boolean)).join(','),
-        },
-        line_items: createRvLineItems(hold, {
-          extraVehicleCatalogObjectId: extraVehicleCatalogObjectId(env),
-        }),
-      },
+      order,
     },
   });
 
+  if (returnOrder) return result.order ?? null;
   return result.order?.id ?? null;
+}
+
+function formatCents(cents) {
+  return `$${(Number(cents || 0) / 100).toFixed(2)}`;
 }
 
 export async function createSquareRefund({
@@ -771,6 +936,7 @@ function holdFromBooking(booking) {
       nightlyPriceCents: nights > 0 ? Math.round(Number(booking.subtotalCents || 0) / nights) : Number(booking.subtotalCents || 0),
       squareCatalogObjectId: booking.squareCatalogObjectId ?? null,
       sku: booking.sku || '',
+      taxCents: Number(booking.taxCents || 0),
       totalCents: Number(booking.totalCents || 0),
       currency,
     },

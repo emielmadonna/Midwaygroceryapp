@@ -22,6 +22,8 @@ import {
   createEditPaymentSession,
   createRvCheckoutPaymentLink,
   createRvWebPaymentSession,
+  hasSquareConfig,
+  priceRvQuoteWithSquare,
   createSquareRefund,
   createSquareSupplementPayment,
   createSquareWebPayment,
@@ -88,6 +90,17 @@ export function createApiRouter({
         : { ...providerConfig, ...storeConfig, ...environmentConfig }),
     };
   };
+  // Square is the only thing allowed to price an RV stay (rate, tax, total).
+  resolvedStore.setQuotePricer?.(async quote => {
+    const squareConfig = await squareProviderConfig();
+    if (!hasSquareConfig({ ...squareConfig, checkoutSurface: 'payment-link' })) {
+      if (env.NODE_ENV === 'production') {
+        throw new Error('Square is not connected, so RV stays cannot be priced right now.');
+      }
+      return quote;
+    }
+    return priceRvQuoteWithSquare({ quote, env: squareConfig, fetchImpl });
+  });
   const commandCenter = createCommandCenterService({
     store: resolvedStore,
     supabase,
@@ -530,6 +543,7 @@ export function createApiRouter({
           bookingCode,
           env: squareConfig,
         });
+      if (checkout.quote) hold = { ...hold, quote: checkout.quote };
       const booking = await resolvedStore.recordPendingBooking({
         hold,
         customer: req.body.customer,
@@ -648,7 +662,7 @@ export function createApiRouter({
       const booking = await resolvedStore.getBooking(req.params.bookingCode);
       if (!booking) return res.status(404).json(apiError('BOOKING_NOT_FOUND', 'Booking was not found.'));
 
-      const { phone, email, sourceId, verificationToken, idempotencyKey, ...patch } = req.body ?? {};
+      const { phone, email, sourceId, verificationToken, idempotencyKey, preview: previewOnly, ...patch } = req.body ?? {};
       if (!verifyPublicBookingAuth(booking, { phone, email })) {
         return res.status(403).json(apiError('BOOKING_AUTH_FAILED', 'Phone or email does not match this booking.'));
       }
@@ -661,6 +675,10 @@ export function createApiRouter({
       if (!preview) return res.status(404).json(apiError('BOOKING_NOT_FOUND', 'Booking was not found.'));
 
       const { diffCents, prevTotalCents, newTotalCents } = preview;
+      if (previewOnly === true) {
+        const b = preview.booking;
+        return res.json({ ok: true, data: { preview: true, diffCents, prevTotalCents, newTotalCents, nights: b.nights, subtotalCents: b.subtotalCents, feeCents: b.feeCents, taxCents: b.taxCents } });
+      }
 
       if (diffCents > 0) {
         if (!sourceId) {
@@ -2479,6 +2497,7 @@ export function createApiRouter({
         env: squareConfig,
         fetchImpl,
       });
+      if (checkout.quote) hold = { ...hold, quote: checkout.quote };
       const booking = await resolvedStore.recordPendingBooking({
         hold,
         customer: req.body.customer,
@@ -2791,6 +2810,10 @@ function squareRuntimeConfigFromEnv(env = {}) {
     webhookSignatureKey: liveCredentialValue(env.SQUARE_WEBHOOK_SIGNATURE_KEY),
     apiVersion: liveCredentialValue(env.SQUARE_API_VERSION),
     checkoutSurface: liveCredentialValue(env.SQUARE_CHECKOUT_SURFACE),
+    // Optional: pin which Square taxes apply to RV stays (comma-separated
+    // catalog ids). Default is every enabled Square tax at the location.
+    rvTaxIds: liveCredentialValue(env.SQUARE_RV_TAX_IDS),
+    rvTaxExempt: liveCredentialValue(env.SQUARE_RV_TAX_EXEMPT),
     timezone: liveCredentialValue(env.MIDWAY_TIMEZONE) || 'America/Los_Angeles',
   }).filter(([, value]) => value !== undefined));
 }

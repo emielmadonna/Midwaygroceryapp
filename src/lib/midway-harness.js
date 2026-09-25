@@ -130,6 +130,11 @@ export function createMidwayHarness({
     hours,
   };
   const flagEvaluator = createFeatureFlagEvaluator({ env, overrides: featureFlagOverrides });
+  // Square prices every RV stay (price + tax + total). The API layer installs
+  // the pricer once Square config is known; without one, quotes stay pre-tax
+  // estimates and cannot be charged.
+  let quotePricer = null;
+  const priceQuote = async quote => (quotePricer ? quotePricer(quote) : quote);
 
   async function safeLoadStoreHours() {
     if (!resolvedSupabase) return [];
@@ -146,6 +151,9 @@ export function createMidwayHarness({
     state,
     tenantId,
     locationId,
+    setQuotePricer(pricer) {
+      quotePricer = typeof pricer === 'function' ? pricer : null;
+    },
     get tenantConfig() {
       return tenantConfigCache;
     },
@@ -296,16 +304,22 @@ export function createMidwayHarness({
     async quote(input) {
       const sites = await resolvedBookingStore.listSites();
       if (Array.isArray(input.siteIds) && input.siteIds.length > 1) {
-        return quoteMultiSiteBooking({ sites, ...input });
+        return priceQuote(quoteMultiSiteBooking({ sites, ...input }));
       }
       const site = sites.find(candidate => candidate.id === input.siteId);
-      return quoteBooking({ site, ...input });
+      return priceQuote(quoteBooking({ site, ...input }));
     },
     async listSites(input) {
       return resolvedBookingStore.listSites(input);
     },
     async hold(input) {
-      return resolvedBookingStore.createHold(input);
+      const hold = await resolvedBookingStore.createHold(input);
+      try {
+        return { ...hold, quote: await priceQuote(hold.quote) };
+      } catch (error) {
+        await resolvedBookingStore.releaseHold({ holdId: hold.id, customerSessionId: input.customerSessionId }).catch(() => {});
+        throw error;
+      }
     },
     async releaseHold(input) {
       return resolvedBookingStore.releaseHold(input);
@@ -355,13 +369,13 @@ export function createMidwayHarness({
       return resolvedBookingStore.lookupPublicBookings?.(input) ?? [];
     },
     async updateBookingDetails(input) {
-      return resolvedBookingStore.updateBookingDetails?.(input) ?? null;
+      return resolvedBookingStore.updateBookingDetails?.({ ...input, priceQuote }) ?? null;
     },
     async previewBookingEdit(input) {
-      return resolvedBookingStore.updateBookingDetails?.({ ...input, dryRun: true }) ?? null;
+      return resolvedBookingStore.updateBookingDetails?.({ ...input, dryRun: true, priceQuote }) ?? null;
     },
     async createAdminBooking(input) {
-      return resolvedBookingStore.createAdminBooking(input);
+      return resolvedBookingStore.createAdminBooking({ ...input, priceQuote });
     },
     async expireHolds(input) {
       return resolvedBookingStore.expireHolds(input);

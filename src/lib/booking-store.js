@@ -78,7 +78,7 @@ export function createMemoryBookingStore({
       assertHoldCanConvert({ state, hold, now: checkedAt });
 
       const site = state.sites.find(candidate => candidate.id === hold.rvSiteId);
-      const quote = hold.quote ?? quoteBooking({
+      const quote = input.hold?.quote ?? hold.quote ?? quoteBooking({
         site,
         startDate: hold.startDate,
         endDate: hold.endDate,
@@ -185,7 +185,7 @@ export function createMemoryBookingStore({
         .sort(compareBookings)
         .map(clone);
     },
-    async updateBookingDetails({ bookingCode, patch = {}, dryRun = false } = {}) {
+    async updateBookingDetails({ bookingCode, patch = {}, dryRun = false, priceQuote = null } = {}) {
       const booking = state.bookings.find(b => b.bookingCode === bookingCode);
       if (!booking) return null;
 
@@ -208,7 +208,8 @@ export function createMemoryBookingStore({
         throw new Error('That RV site is not available for the new dates.');
       }
 
-      const quote = quoteMultiSiteBooking({ sites: state.sites, siteIds, startDate, endDate, guests, vehicles });
+      const localQuote = quoteMultiSiteBooking({ sites: state.sites, siteIds, startDate, endDate, guests, vehicles });
+      const quote = priceQuote ? await priceQuote(localQuote) : localQuote;
       const prevTotalCents = booking.totalCents;
       const updatedAt = resolveNow(null, now).toISOString();
 
@@ -259,7 +260,7 @@ export function createMemoryBookingStore({
         throw new Error('That RV site is no longer available for the selected dates.');
       }
 
-      const quote = quoteMultiSiteBooking({
+      const localQuote = quoteMultiSiteBooking({
         sites: state.sites,
         siteIds: selectedSiteIds,
         startDate: input.startDate,
@@ -267,6 +268,7 @@ export function createMemoryBookingStore({
         guests: input.guests,
         vehicles: input.vehicles,
       });
+      const quote = input.priceQuote && input.status !== 'blocked' ? await input.priceQuote(localQuote) : localQuote;
       const customer = input.customer ?? {};
       const createdAt = checkedAt.toISOString();
       const status = input.status === 'blocked' ? 'blocked' : 'confirmed';
@@ -288,8 +290,8 @@ export function createMemoryBookingStore({
         guests: quote.guests,
         vehicles: quote.vehicles,
         subtotalCents: status === 'blocked' ? 0 : quote.subtotalCents,
-        taxCents: 0,
-        feeCents: 0,
+        taxCents: status === 'blocked' ? 0 : quote.taxCents,
+        feeCents: status === 'blocked' ? 0 : quote.feeCents,
         totalCents: status === 'blocked' ? 0 : quote.totalCents,
         currency: quote.currency,
         status,
@@ -829,7 +831,7 @@ export function createSupabaseBookingStore({ supabase, now = () => new Date(), e
         .filter(row => normalizePhone(row.customer_phone || '') === normalizedInput)
         .map(fromSupabaseBooking);
     },
-    async updateBookingDetails({ bookingCode, patch = {}, dryRun = false } = {}) {
+    async updateBookingDetails({ bookingCode, patch = {}, dryRun = false, priceQuote = null } = {}) {
       const checkedAt = resolveNow(null, now);
 
       const { data: existing, error: findError } = await supabase
@@ -866,7 +868,8 @@ export function createSupabaseBookingStore({ supabase, now = () => new Date(), e
         throw new Error('That RV site is not available for the new dates.');
       }
 
-      const quote = quoteMultiSiteBooking({ sites, siteIds, startDate, endDate, guests, vehicles });
+      const localQuote = quoteMultiSiteBooking({ sites, siteIds, startDate, endDate, guests, vehicles });
+      const quote = priceQuote ? await priceQuote(localQuote) : localQuote;
       const prevTotalCents = booking.totalCents;
       const updatedAt = checkedAt.toISOString();
 
@@ -935,7 +938,7 @@ export function createSupabaseBookingStore({ supabase, now = () => new Date(), e
         throw new Error('That RV site is no longer available for the selected dates.');
       }
 
-      const quote = quoteMultiSiteBooking({
+      const localQuote = quoteMultiSiteBooking({
         sites,
         siteIds: selectedSiteIds,
         startDate: input.startDate,
@@ -943,6 +946,7 @@ export function createSupabaseBookingStore({ supabase, now = () => new Date(), e
         guests: input.guests,
         vehicles: input.vehicles,
       });
+      const quote = input.priceQuote && input.status !== 'blocked' ? await input.priceQuote(localQuote) : localQuote;
       const row = toSupabaseAdminBookingInsert({ input, quote, now: checkedAt });
       const { data, error } = await supabase
         .from('rv_bookings')
@@ -1642,8 +1646,8 @@ function toSupabaseAdminBookingInsert({ input, quote, now }) {
     guests: quote.guests,
     vehicles: quote.vehicles,
     subtotal_cents: isBlocked ? 0 : quote.subtotalCents,
-    tax_cents: 0,
-    fee_cents: 0,
+    tax_cents: isBlocked ? 0 : quote.taxCents,
+    fee_cents: isBlocked ? 0 : quote.feeCents,
     total_cents: isBlocked ? 0 : quote.totalCents,
     currency: quote.currency,
     status,

@@ -13,7 +13,6 @@ const API_ROOT = ['3000', '3002', '5173'].includes(window.location.port)
   ? 'http://127.0.0.1:3001/api'
   : '/api';
 
-const EXTRA_VEHICLE_CENTS = 1000;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -55,17 +54,8 @@ function policyText(daysOut) {
   return 'No refund (within 14 days of arrival)';
 }
 
-function previewDiff(booking, patch) {
-  const siteLines = booking.siteLines || [];
-  const nights = patch.startDate && patch.endDate ? dateRangeNights(patch.startDate, patch.endDate) : booking.nights;
-  const vehicles = patch.vehicles ?? booking.vehicles ?? 1;
-  const nightlyTotal = siteLines.length
-    ? siteLines.reduce((sum, l) => sum + (l.nightlyPriceCents || 0), 0)
-    : Math.round((booking.subtotalCents || 0) / (booking.nights || 1));
-  const newSubtotal = nightlyTotal * nights;
-  const newFee = Math.max(0, vehicles - 1) * EXTRA_VEHICLE_CENTS;
-  const newTotal = newSubtotal + newFee;
-  return { newTotal, diff: newTotal - (booking.totalCents || 0), nights, vehicles, newSubtotal, newFee };
+function dateRangeNightsSafe(startDate, endDate) {
+  try { return dateRangeNights(startDate, endDate); } catch { return 0; }
 }
 
 let squareSdkPromise;
@@ -358,8 +348,38 @@ const EditForm = ({ booking, phone, email, onDone, onBack }) => {
   const [error, setError] = useState('');
   const [paySession, setPaySession] = useState(null);
 
-  const preview = useMemo(() => previewDiff(booking, { startDate, endDate, vehicles, guests }), [startDate, endDate, vehicles, guests]);
   const hasChanges = startDate !== booking.startDate || endDate !== booking.endDate || vehicles !== (booking.vehicles || 1) || guests !== (booking.guests || 1);
+  // Prices (including tax) come from Square via the server, never from
+  // browser math.
+  const [serverPreview, setServerPreview] = useState(null);
+  const [previewError, setPreviewError] = useState('');
+  useEffect(() => {
+    setServerPreview(null);
+    setPreviewError('');
+    if (!hasChanges || !startDate || !endDate || endDate <= startDate) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const res = await api(`/bookings/${booking.bookingCode}/edit`, {
+        method: 'POST',
+        body: { phone, email, startDate, endDate, vehicles, guests, preview: true },
+      });
+      if (cancelled) return;
+      if (res.ok && res.data?.preview) setServerPreview(res.data);
+      else setPreviewError(res.error?.message || 'Could not price this change.');
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [startDate, endDate, vehicles, guests]);
+  const preview = hasChanges
+    ? {
+      nights: serverPreview?.nights ?? dateRangeNightsSafe(startDate, endDate),
+      newSubtotal: serverPreview?.subtotalCents ?? 0,
+      newFee: serverPreview?.feeCents ?? 0,
+      newTax: serverPreview?.taxCents ?? 0,
+      newTotal: serverPreview?.newTotalCents ?? 0,
+      diff: serverPreview?.diffCents ?? 0,
+      ready: Boolean(serverPreview),
+    }
+    : { nights: booking.nights, newSubtotal: booking.subtotalCents, newFee: booking.feeCents || 0, newTax: booking.taxCents || 0, newTotal: booking.totalCents, diff: 0, ready: true };
   const minDep = useMemo(() => { try { return addLocalDateDays(startDate, 1); } catch { return ''; } }, [startDate]);
   const today = dateInput(0);
   const diffLabel = preview.diff === 0 ? 'No charge' : preview.diff > 0 ? `+${money(preview.diff)} due` : `${money(Math.abs(preview.diff))} refund`;
@@ -432,18 +452,22 @@ const EditForm = ({ booking, phone, email, onDone, onBack }) => {
                     <span className="num">{money(preview.newFee)}</span>
                   </div>
                 )}
+                <div className="pick">
+                  <span className="det">Tax</span>
+                  <span className="num">{money(preview.newTax)}</span>
+                </div>
                 <div className="total">
                   <span className="l">New total</span>
-                  <span className="amt">{money(preview.newTotal)}<small>USD</small></span>
+                  <span className="amt">{preview.ready ? money(preview.newTotal) : '…'}<small>USD</small></span>
                 </div>
                 <div style={{ fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.18em', textTransform: 'uppercase', color: diffColor, marginTop: 8 }}>
-                  {diffLabel}
+                  {previewError || (preview.ready ? diffLabel : 'Calculating with Square…')}
                 </div>
               </div>
             </div>
 
             {error && <div className="reserve-note" style={{ color: 'var(--oxide)', marginTop: 12 }}>{error}</div>}
-            <button className="cta" type="button" disabled={busy || !hasChanges} onClick={() => submitEdit()}>
+            <button className="cta" type="button" disabled={busy || !hasChanges || !preview.ready} onClick={() => submitEdit()}>
               {busy ? 'Saving…' : preview.diff > 0 ? `Pay ${money(preview.diff)} and save →` : 'Save changes →'}
             </button>
             {preview.diff < 0 && <div className="reserve-note">A refund of {money(Math.abs(preview.diff))} will be issued to your original payment method.</div>}

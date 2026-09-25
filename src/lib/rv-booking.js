@@ -66,7 +66,6 @@ export function quoteBooking({ site, startDate, endDate, guests = 1, vehicles = 
   const subtotalCents = nightlyPriceCents * nights;
   const vehicleCount = Math.max(1, Math.trunc(Number(vehicles) || 1));
   const extraVehicleFeeCents = Math.max(0, vehicleCount - 1) * EXTRA_VEHICLE_FEE_CENTS;
-  const taxCents = 0;
   const feeCents = extraVehicleFeeCents;
 
   return {
@@ -82,10 +81,14 @@ export function quoteBooking({ site, startDate, endDate, guests = 1, vehicles = 
     squareCatalogObjectId: site.squareCatalogObjectId ?? site.square_catalog_object_id ?? null,
     sku: site.sku ?? null,
     subtotalCents,
-    taxCents,
+    // Pre-tax estimate only. Tax is never computed here — Square prices every
+    // payable stay (priceRvQuoteWithSquare) and that result replaces these
+    // numbers. `pricedBy: 'estimate'` quotes are refused at checkout.
+    taxCents: 0,
     feeCents,
-    totalCents: subtotalCents + taxCents + feeCents,
+    totalCents: subtotalCents + feeCents,
     currency: 'USD',
+    pricedBy: 'estimate',
   };
 }
 
@@ -121,7 +124,6 @@ export function quoteMultiSiteBooking({ sites = [], siteIds = [], startDate, end
   const subtotalCents = lines.reduce((sum, line) => sum + line.subtotalCents, 0);
   const vehicleCount = Math.max(1, Math.trunc(Number(vehicles) || 1));
   const extraVehicleFeeCents = Math.max(0, vehicleCount - 1) * EXTRA_VEHICLE_FEE_CENTS;
-  const taxCents = 0;
   const feeCents = extraVehicleFeeCents;
 
   return {
@@ -140,10 +142,14 @@ export function quoteMultiSiteBooking({ sites = [], siteIds = [], startDate, end
     squareCatalogObjectId: lines.length === 1 ? lines[0].squareCatalogObjectId : null,
     sku: lines.length === 1 ? lines[0].sku : null,
     subtotalCents,
-    taxCents,
+    // Pre-tax estimate only. Tax is never computed here — Square prices every
+    // payable stay (priceRvQuoteWithSquare) and that result replaces these
+    // numbers. `pricedBy: 'estimate'` quotes are refused at checkout.
+    taxCents: 0,
     feeCents,
-    totalCents: subtotalCents + taxCents + feeCents,
+    totalCents: subtotalCents + feeCents,
     currency: 'USD',
+    pricedBy: 'estimate',
   };
 }
 

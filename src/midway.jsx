@@ -1243,7 +1243,11 @@ const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverL
   const rateCents = selSites.reduce((sum, site) => sum + (site.nightlyPriceCents || 0), 0);
   const vehicleCount = clamp(Math.trunc(Number(vehicles) || 1), 1, 6);
   const extraVehicleFeeCents = Math.max(0, vehicleCount - 1) * 1000;
+  // Pre-tax estimate for the picker. The real price (with tax) comes from
+  // Square via /bookings/quote on the review step.
   const totalCents = (rateCents * nights) + extraVehicleFeeCents;
+  const [squareQuote, setSquareQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState('');
   const datesReady = Boolean(arr && dep && new Date(dep) > new Date(arr));
   const siteReady = Boolean(selSites.length > 0 && selSites.every(site => !site.taken) && datesReady);
   const guestFieldsReady = Boolean(guest.name.trim() && guest.phone.trim() && guest.email.trim() && driverLicenseFile);
@@ -1269,6 +1273,28 @@ const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverL
   useEffect(() => {
     onDateRangeChange?.(arr, dep);
   }, [arr, dep]);
+
+  const quoteKey = `${selectedSiteIds.join(',')}|${arr}|${dep}|${heads}|${vehicleCount}`;
+  useEffect(() => {
+    setSquareQuote(null);
+    setQuoteError('');
+    if (step !== 'review' || !selectedSiteIds.length || !datesReady) return undefined;
+    let cancelled = false;
+    api('/bookings/quote', {
+      method: 'POST',
+      body: JSON.stringify({
+        siteId: selectedSiteIds[0],
+        siteIds: selectedSiteIds,
+        startDate: arr,
+        endDate: dep,
+        guests: heads,
+        vehicles: vehicleCount,
+      }),
+    })
+      .then(quote => { if (!cancelled) setSquareQuote(quote); })
+      .catch(err => { if (!cancelled) setQuoteError(err.message || 'Could not get the total from Square.'); });
+    return () => { cancelled = true; };
+  }, [step, quoteKey]);
 
   useEffect(() => {
     if (selSites.length === 0) return;
@@ -1524,10 +1550,24 @@ const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverL
                 <div className="reserve-note">Extra vehicle fee: {money(extraVehicleFeeCents)}</div>
               )}
 
-              <div className="total">
-                <div className="l">Estimated total</div>
-                <div className="amt">{money(totalCents)}<small>USD</small></div>
-              </div>
+              {squareQuote?.pricedBy === 'square' ? (
+                <>
+                  <div className="reserve-note">Subtotal: {moneyExact(squareQuote.subtotalCents + (squareQuote.feeCents || 0))}</div>
+                  {(squareQuote.taxes?.length ? squareQuote.taxes : [{ name: 'Tax', amountCents: squareQuote.taxCents }]).map(tax => (
+                    <div className="reserve-note" key={tax.squareTaxId || tax.name}>{tax.name}{tax.percentage ? ` (${tax.percentage}%)` : ''}: {moneyExact(tax.amountCents)}</div>
+                  ))}
+                  <div className="total">
+                    <div className="l">Total</div>
+                    <div className="amt">{moneyExact(squareQuote.totalCents)}<small>USD</small></div>
+                  </div>
+                </>
+              ) : (
+                <div className="total">
+                  <div className="l">{quoteError ? 'Before tax' : 'Calculating tax…'}</div>
+                  <div className="amt">{money(totalCents)}<small>USD</small></div>
+                </div>
+              )}
+              {quoteError && <div className="reserve-note" style={{ color: 'var(--oxide)' }}>{quoteError}</div>}
 
               <div className="form-actions">
                 <button type="button" className="ghost-cta" onClick={() => setStep('agreement')}>Back</button>
@@ -1551,7 +1591,7 @@ const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverL
                 <strong>{selSites.length ? `${selSites.length} selected` : 'Pick one'}</strong>
               </div>
               <div>
-                <span>Total</span>
+                <span>Before tax</span>
                 <strong>{money(totalCents)}</strong>
               </div>
             </div>

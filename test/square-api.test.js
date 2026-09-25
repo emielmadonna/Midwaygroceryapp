@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  applySquareOrderPricing,
   batchRetrieveSquareInventoryCounts,
+  clearRvTaxCache,
+  priceRvQuoteWithSquare,
   createRvCheckoutPaymentLink,
   createRvOrderForBooking,
   createRvWebPaymentSession,
@@ -97,8 +100,27 @@ const hold = {
     currency: 'USD',
     sku: 'RV-50A-NIGHT',
     squareCatalogObjectId: 'SQUARE_VARIATION_50A',
+    squareTaxIds: ['TAX_WA'],
+    pricedBy: 'square',
   },
 };
+
+const SQUARE_TAX_OBJECTS = [
+  { type: 'TAX', id: 'TAX_WA', present_at_all_locations: true, tax_data: { name: 'WA Sales Tax', percentage: '8.4', enabled: true } },
+  { type: 'TAX', id: 'TAX_OFF', present_at_all_locations: true, tax_data: { name: 'Old tax', percentage: '1', enabled: false } },
+  { type: 'TAX', id: 'TAX_ELSEWHERE', present_at_all_locations: false, present_at_location_ids: ['other'], tax_data: { name: 'Other store', percentage: '2', enabled: true } },
+];
+
+// Answers Square's catalog tax lookup; every other call goes to `handler`.
+function withSquareTaxes(handler, taxObjects = SQUARE_TAX_OBJECTS) {
+  clearRvTaxCache();
+  return async (url, options) => {
+    if (String(url).includes('/v2/catalog/search')) {
+      return { ok: true, json: async () => ({ objects: taxObjects }) };
+    }
+    return handler(url, options);
+  };
+}
 
 test('checkout rejects missing Square credentials', async () => {
   await assert.rejects(
@@ -335,6 +357,7 @@ test('checkout sends RV nightly SKU as a Square catalog line item', async () => 
   assert.equal(requestBody.order.location_id, 'location');
   assert.equal(requestBody.order.reference_id, 'MW-ABC123');
   assert.equal(requestBody.pre_populated_data, undefined);
+  assert.deepEqual(requestBody.order.taxes, [{ uid: 'tax-TAX_WA', catalog_object_id: 'TAX_WA', scope: 'ORDER' }]);
   assert.deepEqual(requestBody.order.line_items[0], {
     name: 'RV Site 01',
     note: '2026-06-01 to 2026-06-03 · RV-50A-NIGHT',
@@ -517,6 +540,14 @@ test('web payments session exposes only public Square browser configuration', ()
   });
 });
 
+test('web payments session refuses a quote that Square has not priced', () => {
+  assert.throws(() => createRvWebPaymentSession({
+    hold: { ...hold, quote: { ...hold.quote, pricedBy: 'estimate' } },
+    bookingCode: 'MW-ABC123',
+    env: { accessToken: 'server-token', applicationId: 'app', locationId: 'location', environment: 'sandbox' },
+  }), /not been priced by Square/);
+});
+
 test('web payment calls Square Payments API with tokenized source id', async () => {
   const requests = [];
   const payment = await createSquareWebPayment({
@@ -545,13 +576,13 @@ test('web payment calls Square Payments API with tokenized source id', async () 
       environment: 'production',
       nodeEnv: 'production',
     },
-    fetchImpl: async (url, options) => {
+    fetchImpl: withSquareTaxes(async (url, options) => {
       const requestBody = JSON.parse(options.body);
       requests.push({ url, body: requestBody });
       if (url.endsWith('/v2/orders')) {
         return {
           ok: true,
-          json: async () => ({ order: { id: 'order-123' } }),
+          json: async () => ({ order: { id: 'order-123', total_money: { amount: 11600, currency: 'USD' } } }),
         };
       }
       return {
@@ -565,11 +596,12 @@ test('web payment calls Square Payments API with tokenized source id', async () 
           },
         }),
       };
-    },
+    }),
   });
 
   assert.equal(requests[0].url, 'https://connect.squareup.com/v2/orders');
   assert.equal(requests[0].body.order.line_items[0].catalog_object_id, 'SQUARE_VARIATION_50A');
+  assert.deepEqual(requests[0].body.order.taxes, [{ uid: 'tax-TAX_WA', catalog_object_id: 'TAX_WA', scope: 'ORDER' }]);
   assert.equal(requests[1].url, 'https://connect.squareup.com/v2/payments');
   assert.deepEqual(requests[1].body, {
     idempotency_key: 'payment-key-123',
@@ -613,13 +645,13 @@ test('web payment clamps Square idempotency keys to the payment API limit', asyn
       environment: 'production',
       nodeEnv: 'production',
     },
-    fetchImpl: async (url, options) => {
+    fetchImpl: withSquareTaxes(async (url, options) => {
       const requestBody = JSON.parse(options.body);
       requests.push({ url, body: requestBody });
       if (url.endsWith('/v2/orders')) {
         return {
           ok: true,
-          json: async () => ({ order: { id: 'order-123' } }),
+          json: async () => ({ order: { id: 'order-123', total_money: { amount: 11600, currency: 'USD' } } }),
         };
       }
       return {
@@ -633,7 +665,7 @@ test('web payment clamps Square idempotency keys to the payment API limit', asyn
           },
         }),
       };
-    },
+    }),
   });
 
   assert.equal(payment.status, 'COMPLETED');
@@ -687,13 +719,13 @@ test('web payment order builder uses multi-site catalog lines and extra vehicle 
         extraVehicle: 'VAR_EXTRA',
       },
     },
-    fetchImpl: async (_url, options) => {
+    fetchImpl: withSquareTaxes(async (_url, options) => {
       requestBody = JSON.parse(options.body);
       return {
         ok: true,
         json: async () => ({ order: { id: 'order-multi' } }),
       };
-    },
+    }),
   });
 
   assert.equal(orderId, 'order-multi');
@@ -792,4 +824,93 @@ test('buildSquareItemObject builds a tracked, priced item with one variation', a
   assert.equal(noPrice.item_data.variations[0].item_variation_data.pricing_type, 'VARIABLE_PRICING');
   assert.equal('categories' in noPrice.item_data, false);
   assert.throws(() => buildSquareItemObject({ name: '   ' }), /item name/i);
+});
+
+test('RV stays are priced by Square: tax and total come from Square, not local math', async () => {
+  let calculateBody;
+  const quote = await priceRvQuoteWithSquare({
+    quote: {
+      siteId: 'rv-01',
+      siteIds: ['rv-01'],
+      siteNumber: '01',
+      startDate: '2026-06-01',
+      endDate: '2026-06-03',
+      nights: 2,
+      vehicles: 2,
+      nightlyPriceCents: 5800,
+      extraVehicleFeeCents: 1000,
+      subtotalCents: 11600,
+      feeCents: 1000,
+      taxCents: 0,
+      totalCents: 12600,
+      currency: 'USD',
+      pricedBy: 'estimate',
+    },
+    env: { accessToken: 'token', locationId: 'location', environment: 'production', nodeEnv: 'production' },
+    fetchImpl: withSquareTaxes(async (url, options) => {
+      assert.match(url, /\/v2\/orders\/calculate$/);
+      calculateBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        json: async () => ({
+          order: {
+            line_items: [
+              { metadata: { rv_site_id: 'rv-01' }, gross_sales_money: { amount: 11600 } },
+              { metadata: { fee_type: 'extra_vehicle' }, gross_sales_money: { amount: 1000 } },
+            ],
+            taxes: [{ catalog_object_id: 'TAX_WA', name: 'WA Sales Tax', percentage: '8.4', applied_money: { amount: 1058 } }],
+            total_tax_money: { amount: 1058, currency: 'USD' },
+            total_money: { amount: 13658, currency: 'USD' },
+          },
+        }),
+      };
+    }),
+  });
+
+  // Only the enabled tax at this location is sent to Square.
+  assert.deepEqual(calculateBody.order.taxes, [{ uid: 'tax-TAX_WA', catalog_object_id: 'TAX_WA', scope: 'ORDER' }]);
+  assert.equal(quote.pricedBy, 'square');
+  assert.equal(quote.subtotalCents, 11600);
+  assert.equal(quote.feeCents, 1000);
+  assert.equal(quote.taxCents, 1058);
+  assert.equal(quote.totalCents, 13658);
+  assert.deepEqual(quote.squareTaxIds, ['TAX_WA']);
+});
+
+test('RV pricing refuses to quote when Square has no tax for the location', async () => {
+  await assert.rejects(
+    () => priceRvQuoteWithSquare({
+      quote: { siteId: 'rv-01', siteNumber: '01', startDate: '2026-06-01', endDate: '2026-06-03', nights: 2, nightlyPriceCents: 5800, currency: 'USD' },
+      env: { accessToken: 'token', locationId: 'location', environment: 'production', nodeEnv: 'production' },
+      fetchImpl: withSquareTaxes(async () => {
+        throw new Error('must not call Square without a tax');
+      }, []),
+    }),
+    error => error.code === 'RV_TAX_NOT_CONFIGURED',
+  );
+});
+
+test('web payment refuses to charge when Square total differs from the booking', async () => {
+  await assert.rejects(
+    () => createSquareWebPayment({
+      booking: { bookingCode: 'MW-X', rvSiteId: 'rv-01', startDate: '2026-06-01', endDate: '2026-06-03', nights: 2, subtotalCents: 11600, totalCents: 11600, currency: 'USD' },
+      sourceId: 'cnon:ok',
+      env: { accessToken: 'token', applicationId: 'app', locationId: 'location', environment: 'production', nodeEnv: 'production' },
+      fetchImpl: withSquareTaxes(async url => {
+        if (url.endsWith('/v2/payments')) throw new Error('must not charge');
+        return { ok: true, json: async () => ({ order: { id: 'o', total_money: { amount: 12574, currency: 'USD' } } }) };
+      }),
+    }),
+    /price changed in Square/,
+  );
+});
+
+test('applySquareOrderPricing keeps Square numbers even when local math disagrees', () => {
+  const priced = applySquareOrderPricing({ subtotalCents: 1, taxCents: 0, totalCents: 1, currency: 'USD' }, {
+    line_items: [{ metadata: { rv_site_id: 'rv-01' }, gross_sales_money: { amount: 5000 } }],
+    total_tax_money: { amount: 420 },
+    total_money: { amount: 5420, currency: 'USD' },
+  });
+  assert.equal(priced.taxCents, 420);
+  assert.equal(priced.totalCents, 5420);
 });
