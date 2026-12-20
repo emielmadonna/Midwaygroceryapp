@@ -12,7 +12,7 @@
     "smoke:visual": "node --test test/visual-smoke.test.js",
     "smoke:browser:availability": "node --test test/browser-visual-availability.test.js",
     "smoke": "npm test && npm run build",
-    "build": "vite build && vite build --ssr src/prerender-entry.jsx --outDir .prerender --emptyOutDir && node scripts/prerender-home.mjs",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "devDependencies": {
