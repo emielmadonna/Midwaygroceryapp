@@ -2345,7 +2345,6 @@ const Find = ({ phone = '', address = '', hours = [], specialHours = [], fuel = 
     <section className="section" id="find" style={{ background: 'var(--paper)' }}>
       <div className="head">
         <h2>Find <em>us.</em></h2>
-        <p>Midway sits at 14193 Chiwawa Loop RD in Leavenworth, just outside Plain and close to the road into Lake Wenatchee.</p>
       </div>
       <div className="find">
         <div className="map">
