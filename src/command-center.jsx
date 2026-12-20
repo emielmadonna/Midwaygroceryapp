@@ -17,6 +17,7 @@ const NAV_ITEMS = [
   ['orders', 'Orders', 'clipboard'],
   ['vendors', 'Vendors', 'truck'],
   ['bookings', 'Bookings', 'calendar'],
+  ['website', 'Website', 'globe'],
   ['connections', 'Connections', 'link'],
   ['settings', 'Store settings', 'gear'],
 ];
@@ -242,6 +243,31 @@ function App() {
     })
       .then(data => setNotice(`QuickBooks is connected to ${data.companyName || 'your company'}. Your books are linked.`))
       .catch(callbackError => setError(`QuickBooks could not finish connecting: ${callbackError.message}`));
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const provider = params.get('provider');
+    if (!token || !['instagram', 'google'].includes(provider) || !(params.get('code') || params.get('error'))) return;
+    window.history.replaceState({}, '', `${window.location.pathname}?view=connections`);
+    setView('connections');
+    const body = {
+      code: params.get('code'),
+      state: params.get('state'),
+      error: params.get('error'),
+      errorDescription: params.get('error_description') || params.get('error_reason'),
+      redirectUri: `${window.location.origin}/admin.html?provider=${provider}`,
+    };
+    if (provider === 'instagram') {
+      api('/admin/providers/instagram/oauth/callback', { method: 'POST', body })
+        .then(data => setNotice(`Instagram is connected${data.connection?.publicConfig?.username ? ` as @${data.connection.publicConfig.username}` : ''}. Posts will show on the website.`))
+        .catch(callbackError => setError(`Instagram could not finish connecting: ${callbackError.message}`));
+    } else {
+      if (body.error) { setError(`Google sign-in was cancelled (${body.error}).`); return; }
+      api('/admin/providers/google-business/oauth/callback', { method: 'POST', body })
+        .then(data => setNotice(data.locationName ? `Google is connected to ${data.locationTitle || 'your listing'}. Hours will stay in sync with Google Maps.` : `Google is connected. Pick which listing is Midway on the Connections page.`))
+        .catch(callbackError => setError(`Google could not finish connecting: ${callbackError.message}`));
+    }
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const logout = () => {
@@ -556,6 +582,7 @@ function App() {
           {view === 'orders' && <OrdersView overview={overview} onAsk={openAssistant} api={api} onRefresh={() => refresh({ quiet: true })} />}
           {view === 'vendors' && <VendorsView overview={overview} api={api} onRefresh={() => refresh({ quiet: true })} user={user} />}
           {view === 'bookings' && <BookingsView bookings={bookings} sites={sites} overview={overview} onAsk={openAssistant} api={api} onRefresh={() => refresh({ quiet: true })} user={user} />}
+          {view === 'website' && <WebsiteView api={api} user={user} onAsk={openAssistant} />}
           {view === 'connections' && <ConnectionsView overview={overview} api={api} onRefresh={() => refresh({ quiet: true })} user={user} />}
           {view === 'settings' && <StoreSettingsView status={openAiStatus} api={api} onRefresh={() => refresh({ quiet: true })} user={user} onOpenAssistant={() => setView('assistant')} />}
         </div>
@@ -1203,7 +1230,7 @@ function StoreSettingsView({ status, api, onRefresh, user, onOpenAssistant }) {
     setWorking('test'); setMessage(null);
     try {
       const checked = await api('/admin/providers/openai/test', { method: 'POST', body: {} });
-      setMessage({ tone: 'success', text: `Connection looks good. ${checked.model} is available.` });
+      setMessage({ tone: 'success', text: `Connection looks good. ${checked.model} answered a real request${checked.toolCount ? ` with all ${checked.toolCount} store tools` : ''}.` });
     } catch (testError) { setMessage({ tone: 'danger', text: testError.message }); }
     finally { setWorking(''); }
   };
@@ -1254,6 +1281,230 @@ function StoreSettingsView({ status, api, onRefresh, user, onOpenAssistant }) {
   </div>;
 }
 
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const FUEL_OPTIONS = [['unleaded', 'Unleaded'], ['diesel', 'Diesel'], ['premium', 'Premium'], ['non-ethanol', 'Non-ethanol'], ['propane', 'Propane']];
+const PHOTO_DEFAULTS = { hero: '/images/store-snow-1200.jpg', rvHero: '/images/exterior-wide.jpg', tentHero: '/images/store-dusk.jpg', og: '/images/store-dusk.jpg' };
+const PHOTO_LABELS = { hero: 'Homepage top photo', rvHero: 'RV park page', tentHero: 'Tent camping page', og: 'Link preview (texts & social)', find: 'Location photo' };
+
+// Website: everything visitors see on midwayplain.com that changes week to week.
+function WebsiteView({ api, user, onAsk }) {
+  const [data, setData] = useState(null);
+  const [google, setGoogle] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState(null);
+  const [working, setWorking] = useState('');
+  const canEdit = user?.role === 'owner';
+
+  const load = async () => {
+    try {
+      setData(await api('/admin/site-content'));
+      api('/admin/providers/google-business').then(setGoogle).catch(() => setGoogle(null));
+    } catch (loadError) { setError(loadError.message); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const run = async (key, path, body, method = 'PUT', success = 'Saved. The website shows it now.') => {
+    setWorking(key); setNotice(null);
+    try {
+      const result = await api(path, { method, body });
+      const googleNote = result?.google ? (result.google.ok === false ? ` Google was not updated: ${result.google.error}` : ' Google updated too.') : '';
+      setNotice({ tone: result?.google?.ok === false ? 'warning' : 'success', text: success + googleNote, key });
+      await load();
+      return result;
+    } catch (runError) {
+      setNotice({ tone: 'danger', text: runError.message, key });
+      return null;
+    } finally { setWorking(''); }
+  };
+
+  if (error) return <div className="cc-page"><div className="cc-settings-message tone-danger"><Icon name="alert" /><span>{error}</span></div></div>;
+  if (!data) return <div className="cc-page"><p className="cc-muted">Loading the website…</p></div>;
+  const { content, photos, hours } = data;
+  const props = { canEdit, working, notice, run };
+
+  return <div className="cc-page cc-website-page">
+    <div className="cc-page-intro">
+      <div><p className="cc-kicker">Website</p><h2>What visitors see on midwayplain.com.</h2><p>Change photos, hours, the banner, and the live cam here — or just ask Midway to do it in chat.</p></div>
+      <div className="cc-website-actions">
+        <a className="cc-button cc-button--soft" href="/" target="_blank" rel="noreferrer"><Icon name="globe" /> View the site</a>
+        <button className="cc-button cc-button--ghost" onClick={() => onAsk('What is the website showing right now? Anything I should fix?')}><Icon name="spark" /> Ask Midway</button>
+      </div>
+    </div>
+    {data.storage === 'unavailable' && <div className="cc-settings-message tone-warning"><Icon name="alert" /><span>Website content storage isn’t set up yet, so changes here won’t last. Run <code>supabase_site_content_migration.sql</code> in Supabase.</span></div>}
+    {!canEdit && <div className="cc-settings-message tone-warning"><Icon name="shield" /><span>Only an owner can change the website.</span></div>}
+    <div className="cc-website-grid">
+      <WebsitePhotos photos={photos} {...props} />
+      <WebsiteHours hours={hours.hours} google={google} {...props} />
+      <WebsiteSpecialHours rows={content.specialHours} {...props} />
+      <WebsiteAnnouncement announcement={content.announcement} {...props} />
+      <WebsiteFuel fuel={content.fuel} {...props} />
+      <WebsiteCopy copy={content.copy} {...props} />
+      <WebsiteLiveCam cam={content.liveCam} {...props} />
+    </div>
+  </div>;
+}
+
+function WebsiteCard({ icon, title, sub, children, notice, noticeKey }) {
+  return <section className="cc-website-card">
+    <header><span className="cc-website-icon"><Icon name={icon} /></span><div><h3>{title}</h3>{sub && <p>{sub}</p>}</div></header>
+    {notice && notice.key === noticeKey && <div className={`cc-settings-message tone-${notice.tone}`}><Icon name={notice.tone === 'success' ? 'check' : 'alert'} /><span>{notice.text}</span></div>}
+    {children}
+  </section>;
+}
+
+async function prepareSitePhoto(file) {
+  if (!/^image\/(jpeg|png|webp|hei[cf])$/i.test(file.type) && !/\.(jpe?g|png|webp|hei[cf])$/i.test(file.name)) throw new Error('Choose a JPEG, PNG or WebP photo.');
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { throw new Error(`${file.name} can’t be read here. On iPhone, share it as JPEG (Settings › Camera › Formats › Most Compatible).`); }
+  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+  for (const quality of [0.86, 0.78, 0.7, 0.6]) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= 3.2 * 1024 * 1024) return readDataUrl(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+  }
+  throw new Error('That photo is too large even after shrinking. Try a smaller one.');
+}
+
+function WebsitePhotos({ photos, canEdit, working, notice, run }) {
+  const upload = async (slot, file) => {
+    if (!file) return;
+    const alt = window.prompt('Describe the photo in a few words (helps Google and screen readers):', slot === 'hero' ? 'Midway Gas & Grocery storefront' : '') ?? '';
+    try {
+      const dataUrl = await prepareSitePhoto(file);
+      await run(`photo-${slot}`, '/admin/site-content/photo-inline', { slot, dataUrl, fileName: file.name, alt }, 'POST', slot === 'gallery' ? 'Added to the gallery.' : 'Photo updated on the website.');
+    } catch (prepError) { window.alert(prepError.message); }
+  };
+  const picker = slot => <label className={`cc-button cc-button--soft cc-file-button${!canEdit || working ? ' is-disabled' : ''}`}>{working === `photo-${slot}` ? 'Uploading…' : slot === 'gallery' ? 'Add photo' : 'Replace'}<input type="file" accept="image/*" disabled={!canEdit || Boolean(working)} onChange={event => { upload(slot, event.target.files?.[0]); event.target.value = ''; }} /></label>;
+  return <WebsiteCard icon="image" title="Photos" sub="Pick a photo from your phone or computer. It’s resized automatically." notice={notice} noticeKey={notice?.key?.startsWith('photo') ? notice.key : null}>
+    <div className="cc-photo-slots">
+      {photos.slots.map(slot => <figure key={slot.slot} className="cc-photo-slot">
+        {slot.current ? <img src={slot.current.url} alt={slot.current.alt || ''} /> : PHOTO_DEFAULTS[slot.slot] ? <img className="is-default" src={PHOTO_DEFAULTS[slot.slot]} alt="" title="Built-in photo" /> : <div className="cc-photo-default">No photo yet</div>}
+        <figcaption><strong>{PHOTO_LABELS[slot.slot] || slot.label}</strong>
+          <span>{picker(slot.slot)}{slot.current && <button className="cc-button cc-button--ghost" disabled={!canEdit || Boolean(working)} onClick={() => run(`photo-${slot.slot}`, '/admin/site-content/photo', { slot: slot.slot }, 'DELETE', 'Back to the built-in photo.')}>Reset</button>}</span>
+        </figcaption>
+      </figure>)}
+    </div>
+    <div className="cc-gallery-head"><strong>Gallery</strong><span className="cc-muted">{photos.gallery.length ? `${photos.gallery.length} photo${photos.gallery.length === 1 ? '' : 's'} on the site` : 'Add photos to show an “Around Midway” gallery.'}</span>{picker('gallery')}</div>
+    {photos.gallery.length > 0 && <div className="cc-gallery-strip">{photos.gallery.map(photo => <figure key={photo.url}><img src={photo.url} alt={photo.alt || ''} /><button aria-label="Remove from gallery" disabled={!canEdit || Boolean(working)} onClick={() => run('photo-gallery', '/admin/site-content/photo', { slot: 'gallery', url: photo.url }, 'DELETE', 'Removed from the gallery.')}>×</button></figure>)}</div>}
+  </WebsiteCard>;
+}
+
+function WebsiteHours({ hours, google, canEdit, working, notice, run }) {
+  const [rows, setRows] = useState(() => DAYS.map(day => hours.find(row => row.day === day) || { day, closed: true }));
+  useEffect(() => { setRows(DAYS.map(day => hours.find(row => row.day === day) || { day, closed: true })); }, [hours]);
+  const change = (day, patch) => setRows(current => current.map(row => row.day === day ? { ...row, ...patch } : row));
+  const googleConnected = google?.status === 'connected';
+  return <WebsiteCard icon="clock" title="Weekly hours" sub={googleConnected ? 'Saving also updates your Google Maps listing.' : 'Connect Google under Connections to keep Google Maps in sync.'} notice={notice} noticeKey="hours">
+    <div className="cc-hours-editor">
+      {rows.map(row => <div className="cc-hours-row" key={row.day}>
+        <strong>{friendlyStatus(row.day)}</strong>
+        <label className="cc-check"><input type="checkbox" checked={Boolean(row.closed)} disabled={!canEdit} onChange={event => change(row.day, event.target.checked ? { closed: true } : { closed: false, open: row.open || '8:00 AM', close: row.close || '5:00 PM' })} /> Closed</label>
+        <input value={row.closed ? '' : row.open || ''} placeholder="8:00 AM" disabled={!canEdit || row.closed} onChange={event => change(row.day, { open: event.target.value })} aria-label={`${row.day} opens`} />
+        <input value={row.closed ? '' : row.close || ''} placeholder="7:00 PM" disabled={!canEdit || row.closed} onChange={event => change(row.day, { close: event.target.value })} aria-label={`${row.day} closes`} />
+      </div>)}
+    </div>
+    <footer><button className="cc-button cc-button--primary" disabled={!canEdit || Boolean(working)} onClick={() => run('hours', '/admin/site-content/hours', { days: rows.map(row => row.closed ? { day: row.day, closed: true } : { day: row.day, open: row.open, close: row.close }) })}>{working === 'hours' ? 'Saving…' : 'Save hours'}</button></footer>
+  </WebsiteCard>;
+}
+
+function WebsiteSpecialHours({ rows, canEdit, working, notice, run }) {
+  const [draft, setDraft] = useState({ date: '', closed: true, open: '9:00 AM', close: '3:00 PM', note: '' });
+  const add = async () => {
+    if (!draft.date) return;
+    const entry = draft.closed ? { date: draft.date, closed: true, note: draft.note } : { date: draft.date, open: draft.open, close: draft.close, note: draft.note };
+    const result = await run('special', '/admin/site-content/special-hours', { entries: [entry] }, 'PUT', 'Holiday hours saved.');
+    if (result) setDraft(current => ({ ...current, date: '', note: '' }));
+  };
+  return <WebsiteCard icon="calendar" title="Holiday & special hours" sub="One-off days that override the weekly hours (shown for the next 60 days)." notice={notice} noticeKey="special">
+    {rows.length ? <ul className="cc-special-list">{rows.map(row => <li key={row.date}><strong>{shortDate(`${row.date}T12:00:00`)}</strong><span>{row.note || ''}</span><span>{row.closed ? 'Closed' : `${row.open} – ${row.close}`}</span><button className="cc-row-action" disabled={!canEdit || Boolean(working)} onClick={() => run('special', '/admin/site-content/special-hours', { entries: [{ date: row.date, remove: true }] }, 'PUT', 'Removed.')}>Remove</button></li>)}</ul> : <p className="cc-muted">No special days coming up.</p>}
+    <div className="cc-special-add">
+      <input type="date" value={draft.date} disabled={!canEdit} onChange={event => setDraft({ ...draft, date: event.target.value })} />
+      <input value={draft.note} placeholder="Label, e.g. Christmas Eve" disabled={!canEdit} onChange={event => setDraft({ ...draft, note: event.target.value })} />
+      <label className="cc-check"><input type="checkbox" checked={draft.closed} disabled={!canEdit} onChange={event => setDraft({ ...draft, closed: event.target.checked })} /> Closed all day</label>
+      {!draft.closed && <><input value={draft.open} disabled={!canEdit} onChange={event => setDraft({ ...draft, open: event.target.value })} aria-label="Opens" /><input value={draft.close} disabled={!canEdit} onChange={event => setDraft({ ...draft, close: event.target.value })} aria-label="Closes" /></>}
+      <button className="cc-button cc-button--primary" disabled={!canEdit || !draft.date || Boolean(working)} onClick={add}>{working === 'special' ? 'Saving…' : 'Add day'}</button>
+    </div>
+  </WebsiteCard>;
+}
+
+function WebsiteAnnouncement({ announcement, canEdit, working, notice, run }) {
+  const [form, setForm] = useState(announcement);
+  useEffect(() => setForm(announcement), [announcement]);
+  const save = enabled => run('announcement', '/admin/site-content/announcement', { ...form, enabled, endsAt: form.endsAt || null }, 'PUT', enabled ? 'Banner is live.' : 'Banner hidden.');
+  return <WebsiteCard icon="megaphone" title="Banner" sub="A strip across the top of every page — storm closures, holiday news, specials." notice={notice} noticeKey="announcement">
+    <div className="cc-form-stack">
+      <label>Message<input value={form.text} maxLength={280} placeholder="Snow day: open 9–3 today. Pumps open 24/7." disabled={!canEdit} onChange={event => setForm({ ...form, text: event.target.value })} /></label>
+      <div className="cc-form-pair">
+        <label>Style<select value={form.tone} disabled={!canEdit} onChange={event => setForm({ ...form, tone: event.target.value })}><option value="info">Blue — info</option><option value="alert">Red — alert</option><option value="celebrate">Yellow — celebrate</option></select></label>
+        <label>Hide automatically after<input type="datetime-local" value={form.endsAt ? toLocalInput(form.endsAt) : ''} disabled={!canEdit} onChange={event => setForm({ ...form, endsAt: event.target.value ? new Date(event.target.value).toISOString() : null })} /></label>
+      </div>
+    </div>
+    <footer>
+      <StatusPill tone={announcement.enabled ? 'success' : 'neutral'}>{announcement.enabled ? 'Showing' : 'Hidden'}</StatusPill>
+      <button className="cc-button cc-button--primary" disabled={!canEdit || !form.text || Boolean(working)} onClick={() => save(true)}>{announcement.enabled ? 'Update banner' : 'Show banner'}</button>
+      {announcement.enabled && <button className="cc-button cc-button--ghost" disabled={!canEdit || Boolean(working)} onClick={() => save(false)}>Hide</button>}
+    </footer>
+  </WebsiteCard>;
+}
+
+function WebsiteFuel({ fuel, canEdit, working, notice, run }) {
+  const [form, setForm] = useState(fuel);
+  useEffect(() => setForm(fuel), [fuel]);
+  const toggle = type => setForm(current => ({ ...current, types: current.types.includes(type) ? current.types.filter(item => item !== type) : [...current.types, type] }));
+  return <WebsiteCard icon="fuel" title="Fuel" sub="What you sell at the pump. Shown on the site and on Google. Prices are set on the home screen." notice={notice} noticeKey="fuel">
+    <div className="cc-chip-row">{FUEL_OPTIONS.map(([type, label]) => <label key={type} className={`cc-chip${form.types.includes(type) ? ' is-on' : ''}`}><input type="checkbox" checked={form.types.includes(type)} disabled={!canEdit} onChange={() => toggle(type)} />{label}</label>)}</div>
+    <div className="cc-form-pair">
+      <label className="cc-check"><input type="checkbox" checked={form.open24h} disabled={!canEdit} onChange={event => setForm({ ...form, open24h: event.target.checked })} /> Pumps open 24/7</label>
+      <label>Short note<input value={form.note} maxLength={80} disabled={!canEdit} onChange={event => setForm({ ...form, note: event.target.value })} /></label>
+    </div>
+    <footer><button className="cc-button cc-button--primary" disabled={!canEdit || !form.types.length || Boolean(working)} onClick={() => run('fuel', '/admin/site-content/fuel', form)}>{working === 'fuel' ? 'Saving…' : 'Save fuel'}</button></footer>
+  </WebsiteCard>;
+}
+
+function WebsiteCopy({ copy, canEdit, working, notice, run }) {
+  const [form, setForm] = useState(copy);
+  useEffect(() => setForm(copy), [copy]);
+  return <WebsiteCard icon="message" title="Homepage words" sub="Leave blank to keep the standard wording." notice={notice} noticeKey="copy">
+    <div className="cc-form-stack">
+      <label>Big headline<input value={form.heroHeadline} maxLength={90} placeholder="Gas, coffee, ice cream, and the essentials." disabled={!canEdit} onChange={event => setForm({ ...form, heroHeadline: event.target.value })} /></label>
+      <label>Intro sentence<textarea rows={3} value={form.heroLede} maxLength={280} placeholder="Your stop on Chiwawa Loop Road for…" disabled={!canEdit} onChange={event => setForm({ ...form, heroLede: event.target.value })} /></label>
+    </div>
+    <footer><button className="cc-button cc-button--primary" disabled={!canEdit || Boolean(working)} onClick={() => run('copy', '/admin/site-content/copy', form)}>{working === 'copy' ? 'Saving…' : 'Save words'}</button></footer>
+  </WebsiteCard>;
+}
+
+function WebsiteLiveCam({ cam, canEdit, working, notice, run }) {
+  const [form, setForm] = useState(cam);
+  useEffect(() => setForm(cam), [cam]);
+  const help = {
+    youtube: 'Paste the YouTube live link (youtube.com/live/… or a watch link). Free, and YouTube handles all the viewers.',
+    hls: 'Paste the .m3u8 stream link from your streaming service (Cloudflare Stream, Mux, or the camera’s cloud).',
+    iframe: 'Paste the public share/embed page from your camera’s app.',
+    snapshot: 'Paste an image link that the camera refreshes; the site reloads it every 30 seconds. Works on slow internet.',
+  }[form.provider];
+  const save = enabled => run('livecam', '/admin/site-content/live-cam', { ...form, enabled }, 'PUT', enabled ? 'Live cam is on the website.' : 'Live cam turned off.');
+  return <WebsiteCard icon="video" title="Live cam" sub="Show a live view so people can check the snow and the pumps before driving up." notice={notice} noticeKey="livecam">
+    <div className="cc-form-stack">
+      <div className="cc-form-pair">
+        <label>Stream type<select value={form.provider} disabled={!canEdit} onChange={event => setForm({ ...form, provider: event.target.value })}><option value="youtube">YouTube Live</option><option value="hls">Stream link (.m3u8)</option><option value="iframe">Camera share page</option><option value="snapshot">Refreshing photo</option></select></label>
+        <label>Title<input value={form.title} maxLength={80} disabled={!canEdit} onChange={event => setForm({ ...form, title: event.target.value })} /></label>
+      </div>
+      <label>Link<input value={form.url} placeholder="https://" disabled={!canEdit} onChange={event => setForm({ ...form, url: event.target.value })} /><small>{help}</small></label>
+      <label className="cc-check"><input type="checkbox" checked={form.onlyDuringOpenHours} disabled={!canEdit} onChange={event => setForm({ ...form, onlyDuringOpenHours: event.target.checked })} /> Only show while the store is open</label>
+    </div>
+    <footer>
+      <StatusPill tone={cam.enabled ? 'success' : 'neutral'}>{cam.enabled ? 'On the site' : 'Off'}</StatusPill>
+      <button className="cc-button cc-button--primary" disabled={!canEdit || !form.url || Boolean(working)} onClick={() => save(true)}>{cam.enabled ? 'Update cam' : 'Turn on'}</button>
+      {cam.enabled && <button className="cc-button cc-button--ghost" disabled={!canEdit || Boolean(working)} onClick={() => save(false)}>Turn off</button>}
+    </footer>
+  </WebsiteCard>;
+}
+
+function toLocalInput(iso) { const date = new Date(iso); const offset = date.getTimezoneOffset() * 60000; return new Date(date.getTime() - offset).toISOString().slice(0, 16); }
+
 function ConnectionsView({ overview, api, onRefresh, user }) {
   const [showForm, setShowForm] = useState(false);
   const [showTokenForm, setShowTokenForm] = useState(false);
@@ -1268,6 +1519,48 @@ function ConnectionsView({ overview, api, onRefresh, user }) {
   const [quickbooks, setQuickbooks] = useState(null);
   const [openAi, setOpenAi] = useState(null);
   const [showOpenAiForm, setShowOpenAiForm] = useState(false);
+  const [instagram, setInstagram] = useState(null);
+  const [google, setGoogle] = useState(null);
+  const loadSocial = () => {
+    api('/admin/providers').then(list => setInstagram((Array.isArray(list) ? list : list?.providers || []).find(item => item.providerKey === 'instagram') || { status: 'not_connected' })).catch(() => setInstagram({ status: 'not_connected' }));
+    api('/admin/providers/google-business').then(setGoogle).catch(() => setGoogle(null));
+  };
+  useEffect(() => { loadSocial(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const startOAuth = async (key, path, provider) => {
+    setTesting(key); setMessage(null);
+    try {
+      const started = await api(path, { method: 'POST', body: { redirectUri: `${window.location.origin}/admin.html?provider=${provider}` } });
+      if (!started.authorizationUrl) throw new Error(`Sign-in isn’t set up on the server yet${started.missing?.length ? ` (missing ${started.missing.join(', ')})` : ''}.`);
+      window.location.href = started.authorizationUrl;
+    } catch (oauthError) { setMessage({ tone: 'danger', text: oauthError.message }); setTesting(''); }
+  };
+  const googleCall = async (path, method, body, success) => {
+    setTesting('google'); setMessage(null);
+    try {
+      const data = await api(path, { method, body });
+      setMessage({ tone: data?.ok === false ? 'danger' : 'success', text: data?.ok === false ? data.error : success(data) });
+      loadSocial();
+    } catch (googleError) { setMessage({ tone: 'danger', text: googleError.message }); }
+    finally { setTesting(''); }
+  };
+  const googleConnected = google?.status === 'connected';
+  const socialCards = <>
+    <article className="cc-connection-card is-featured"><BrandLogo brand="google" /><div>
+      <StatusPill tone={googleConnected && google.locationName ? 'success' : google?.status === 'expired' ? 'danger' : 'neutral'}>{googleConnected ? (google.locationName ? 'Syncing' : 'Pick a listing') : google?.status === 'expired' ? 'Reconnect' : 'Not connected'}</StatusPill>
+      <h3>Google Maps</h3>
+      <p>{googleConnected && google.locationName ? `Hours, holiday hours, and fuel types stay in sync with ${google.locationTitle || 'your Google listing'}.` : 'Connect your Google Business Profile so hours you change here show on Google Maps and Search — and changes made on Google come back here.'}</p>
+      <small>{google?.lastSync ? `Last sync ${relativeTime(google.lastSync.at)} · ${google.lastSync.ok ? google.lastSync.detail : `failed: ${google.lastSync.detail}`}` : google?.configured === false ? `Server setup needed: ${google.missing.join(', ')}` : google?.errorMessage || 'Checks Google every 6 hours.'}</small>
+      {googleConnected && !google.locationName && google.locationChoices?.length > 0 && <select className="cc-inline-select" defaultValue="" onChange={event => event.target.value && googleCall('/admin/providers/google-business/location', 'POST', { locationName: event.target.value }, data => `Linked to ${data.locationTitle}.`)}><option value="">Which listing is Midway?</option>{google.locationChoices.map(choice => <option key={choice.locationName} value={choice.locationName}>{choice.title}{choice.address ? ` — ${choice.address}` : ''}</option>)}</select>}
+    </div>{user?.role === 'owner' && <div className="cc-connection-actions">{googleConnected && google.locationName
+      ? <><button className="cc-button cc-button--soft" disabled={testing === 'google'} onClick={() => googleCall('/admin/providers/google-business/sync', 'POST', {}, data => data.detail || 'Synced.')}>{testing === 'google' ? 'Syncing…' : 'Sync now'}</button><button className="cc-button cc-button--ghost" disabled={testing === 'google'} onClick={() => googleCall('/admin/providers/google-business/push-fuel', 'POST', {}, () => 'Google now lists your fuel types.')}>Send fuel types</button><button className="cc-button cc-button--ghost" disabled={testing === 'google'} onClick={() => window.confirm('Disconnect Google? Hours will stop syncing to Google Maps.') && googleCall('/admin/providers/google-business', 'DELETE', undefined, () => 'Google is disconnected.')}>Disconnect</button></>
+      : <button className="cc-button cc-button--primary" disabled={testing === 'google' || google?.configured === false} onClick={() => startOAuth('google', '/admin/providers/google-business/oauth/start', 'google')}>{testing === 'google' ? 'Opening Google…' : 'Connect Google'}</button>}</div>}</article>
+    <article className="cc-connection-card is-featured"><BrandLogo brand="instagram" /><div>
+      <StatusPill tone={instagram?.status === 'connected' ? 'success' : instagram?.status === 'expired' ? 'danger' : 'neutral'}>{instagram?.status === 'connected' ? 'Connected' : instagram?.status === 'expired' ? 'Reconnect' : 'Not connected'}</StatusPill>
+      <h3>Instagram</h3>
+      <p>{instagram?.status === 'connected' ? `Your latest posts show on midwayplain.com${instagram.publicConfig?.username ? ` from @${instagram.publicConfig.username}` : ''}. The sign-in renews itself daily.` : 'Connect the Midway Instagram (a Business or Creator account) so your latest posts show on the website.'}</p>
+      <small>{(instagram?.status !== 'not_connected' && instagram?.errorMessage) || (instagram?.lastSyncAt ? `Last refreshed ${relativeTime(instagram.lastSyncAt)}` : 'Uses Instagram’s official sign-in. Midway never sees your password.')}</small>
+    </div>{user?.role === 'owner' && <button className={`cc-button ${instagram?.status === 'connected' ? 'cc-button--soft' : 'cc-button--primary'}`} disabled={testing === 'instagram'} onClick={() => startOAuth('instagram', '/admin/providers/instagram/oauth/start', 'instagram')}>{testing === 'instagram' ? 'Opening Instagram…' : instagram?.status === 'connected' ? 'Reconnect' : 'Connect Instagram'}</button>}</article>
+  </>;
   useEffect(() => {
     if (user?.role !== 'owner') return;
     api('/admin/tokens').then(setMcpTokens).catch(error => setMessage({ tone: 'danger', text: error.message }));
@@ -1394,7 +1687,7 @@ function ConnectionsView({ overview, api, onRefresh, user }) {
   const mcpAccessCard = <><article className="cc-connection-card"><div className="cc-connection-logo"><Icon name="spark" /></div><div><StatusPill tone={mcpReady ? 'success' : 'warning'}>{mcpReady ? 'Ready' : 'Needs database'}</StatusPill><h3>Midway MCP server</h3><p>{mcpEndpoint}</p><small>{mcpTokens.length ? `${mcpTokens.length} active access token${mcpTokens.length === 1 ? '' : 's'}` : 'Create an access token for Codex, ChatGPT, or another MCP client.'}</small></div>{user?.role === 'owner' && <button className="cc-button cc-button--soft" onClick={() => { setMintedToken(null); setShowTokenForm(true); }}>Manage access</button>}</article>{showTokenForm && <Modal title="Midway MCP access" onClose={() => { setShowTokenForm(false); setMintedToken(null); }}><div className="cc-simple-form"><p>Use the endpoint and one-time bearer token in any streamable HTTP MCP client.</p><label>MCP endpoint<input value={mcpEndpoint} readOnly /></label>{mintedToken ? <><label>New bearer token<input value={mintedToken.token} readOnly autoFocus /></label><div className="cc-form-error">Copy this token now. It cannot be shown again.</div><button className="cc-button cc-button--primary" type="button" onClick={() => navigator.clipboard?.writeText(mintedToken.token)}>Copy token</button></> : <form className="cc-simple-form" onSubmit={createMcpToken}><label>Token name<input name="name" defaultValue="Midway MCP client" required /></label><label>Permission<select name="scope" defaultValue="owner"><option value="read">Read only</option><option value="write">Read and write</option><option value="owner">Owner tools with approvals</option></select></label><button className="cc-button cc-button--primary" disabled={testing === 'mcp-token'}>{testing === 'mcp-token' ? 'Creating…' : 'Create access token'}</button></form>} {mcpTokens.length > 0 && <section><h4>Active tokens</h4>{mcpTokens.map(token => <div className="cc-document" key={token.id}><span><b>{token.name}<small>{token.tokenPrefix}… · {friendlyStatus(token.scope)}</small></b></span><button className="cc-row-action is-danger" type="button" disabled={testing === token.id} onClick={() => revokeMcpToken(token.id)}>Revoke</button></div>)}</section>}</div></Modal>}</>;
   return <div className="cc-page"><div className="cc-page-intro"><div><p className="cc-kicker">Connections</p><h2>Your store’s connected systems.</h2><p>Square is the operational source of truth. Vendor MCP connections plug into the same approval-safe agent.</p></div>{user?.role === 'owner' && <button className="cc-button cc-button--dark" onClick={() => setShowForm(true)}><Icon name="plus" /> Add vendor MCP</button>}</div>{message && <div className={`cc-settings-message tone-${message.tone}`}><Icon name={message.tone === 'success' ? 'check' : 'alert'} /><span>{message.text}</span></div>}<div className="cc-connection-grid"><article className="cc-connection-card is-featured"><BrandLogo brand="square" /><div><StatusPill tone={square.connected ? 'success' : 'warning'}>{square.connected ? 'Live' : square.status || 'Not connected'}</StatusPill><h3>Square</h3><p>{square.errorMessage || 'Sales, payments, product catalog, and inventory counts.'}</p></div><dl><div><dt>Net sales today</dt><dd>{square.connected ? money(square.salesTodayCents) : 'Unavailable'}</dd></div><div><dt>Transactions</dt><dd>{square.transactionCount ?? '—'}</dd></div></dl></article><article className="cc-connection-card is-featured"><BrandLogo brand="xero" /><div><StatusPill tone={xero?.connected ? 'success' : 'neutral'}>{xero?.connected ? 'Connected' : 'Not connected'}</StatusPill><h3>Xero</h3><p>{xero?.connected ? `Your books are linked to ${xero.tenantName || 'your Xero organization'}. Ask Midway about invoices, payments, or profit any time.` : 'Connect your accounting so Midway can keep the books simple: invoices, payments, and profit summaries.'}</p></div>{user?.role === 'owner' && (xero?.connected
         ? <button className="cc-button cc-button--soft" disabled={testing === 'xero'} onClick={disconnectXero}>{testing === 'xero' ? 'Working…' : 'Disconnect'}</button>
-        : <button className="cc-button cc-button--primary" disabled={testing === 'xero'} onClick={connectXero}>{testing === 'xero' ? 'Opening Xero…' : 'Connect Xero'}</button>)}</article><article className="cc-connection-card is-featured"><BrandLogo brand="quickbooks" /><div><StatusPill tone={quickbooks?.connected ? 'success' : 'neutral'}>{quickbooks?.connected ? 'Connected' : 'Not connected'}</StatusPill><h3>QuickBooks</h3><p>{quickbooks?.connected ? `Your books are linked to ${quickbooks.companyName || 'your QuickBooks company'}. Ask Midway about invoices, bills, or profit any time.` : 'Connect your accounting so Midway can keep the books simple: invoices, bills, and profit summaries.'}</p></div>{user?.role === 'owner' && (quickbooks?.connected
+        : <button className="cc-button cc-button--primary" disabled={testing === 'xero'} onClick={connectXero}>{testing === 'xero' ? 'Opening Xero…' : 'Connect Xero'}</button>)}</article>{socialCards}<article className="cc-connection-card is-featured"><BrandLogo brand="quickbooks" /><div><StatusPill tone={quickbooks?.connected ? 'success' : 'neutral'}>{quickbooks?.connected ? 'Connected' : 'Not connected'}</StatusPill><h3>QuickBooks</h3><p>{quickbooks?.connected ? `Your books are linked to ${quickbooks.companyName || 'your QuickBooks company'}. Ask Midway about invoices, bills, or profit any time.` : 'Connect your accounting so Midway can keep the books simple: invoices, bills, and profit summaries.'}</p></div>{user?.role === 'owner' && (quickbooks?.connected
         ? <button className="cc-button cc-button--soft" disabled={testing === 'quickbooks'} onClick={disconnectQuickBooks}>{testing === 'quickbooks' ? 'Working…' : 'Disconnect'}</button>
         : <button className="cc-button cc-button--primary" disabled={testing === 'quickbooks'} onClick={connectQuickBooks}>{testing === 'quickbooks' ? 'Opening QuickBooks…' : 'Connect QuickBooks'}</button>)}</article><article className="cc-connection-card is-featured"><BrandLogo brand="openai" /><div><StatusPill tone={openAi?.status === 'connected' ? 'success' : 'warning'}>{openAi?.status === 'connected' ? 'Connected' : 'Needs API key'}</StatusPill><h3>Assistant brain</h3><p>{openAi?.status === 'connected' ? `Midway's assistant is powered by OpenAI (${openAi?.publicConfig?.model || 'GPT'}).` : 'Paste an OpenAI API key so Midway can answer questions and run the store assistant.'}</p><small>{openAi?.publicConfig?.keyEnding ? `Key saved securely · ends in ${openAi.publicConfig.keyEnding}` : 'The key is encrypted and can be replaced any time.'}</small></div>{user?.role === 'owner' && <button className="cc-button cc-button--soft" disabled={testing === 'openai'} onClick={() => setShowOpenAiForm(true)}>{openAi?.status === 'connected' ? 'Update key' : 'Add API key'}</button>}</article>{mcpAccessCard}{(overview?.connectors || []).map(connection => <article className="cc-connection-card" key={connection.id}><BrandLogo brand="harbor" /><div><StatusPill tone={connection.status === 'connected' ? 'success' : connection.status === 'error' ? 'danger' : 'neutral'}>{friendlyStatus(connection.status)}</StatusPill><h3>{connection.displayName}</h3><p>{connection.errorMessage || connection.endpointUrl}</p><small>{connection.authType === 'login' ? (connection.secretConfigured ? 'Signed in with your vendor account' : 'Needs your vendor sign-in') : connection.secretConfigured ? 'Credential saved securely' : 'No credential required'}</small></div><div className="cc-connection-actions"><button className="cc-button cc-button--soft" disabled={testing === connection.id} onClick={() => test(connection.id)}>{testing === connection.id ? 'Checking…' : 'Test connection'}</button>{user?.role === 'owner' && <button className="cc-button cc-button--ghost" disabled={testing === connection.id} onClick={() => openCredentials(connection)}>Update sign-in</button>}</div></article>)}</div>{showForm && <Modal title="Connect a vendor MCP server" onClose={() => setShowForm(false)}><form className="cc-simple-form" onSubmit={create}><p>Midway completes the MCP handshake, discovers tools, and still asks before any vendor action.</p>{message?.tone === 'danger' && <div className="cc-form-error">{message.text}</div>}<label>Vendor<select name="vendorId" required>{(overview?.vendors || []).map(vendor => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}</select></label><label>Connection name<input name="displayName" placeholder="Example: Harbor ordering" required /></label><label>MCP server URL<input name="endpointUrl" type="url" placeholder="https://vendor.example.com/mcp (Harbor: stdio://harborhub)" required /></label><label>How does Midway sign in?<select name="authType" value={formAuthType} onChange={event => setFormAuthType(event.target.value)}><option value="login">Vendor account sign-in (email and password)</option><option value="bearer">Bearer token</option><option value="none">No sign-in needed</option></select></label>{formAuthType === 'login' && <><label>Vendor account email<input name="email" type="email" autoComplete="off" placeholder="The email you use on the vendor website" required /></label><label>Vendor account password<input name="password" type="password" autoComplete="new-password" required /><small>Locked with encryption before it is saved, and never shown again.</small></label></>}{formAuthType === 'bearer' && <><label>Bearer token<input name="authToken" type="password" autoComplete="new-password" placeholder="Paste the vendor MCP token" /><small>Encrypted before it is saved and never returned to the browser.</small></label><details className="cc-ai-advanced"><summary>Use a server environment secret instead</summary><label>Credential reference<input name="secretRef" placeholder="Example: HARBOR_MCP_TOKEN" /><small>Use this only when the token is already configured on the server.</small></label></details></>}<div><button type="button" className="cc-button cc-button--ghost" onClick={() => setShowForm(false)}>Cancel</button><button className="cc-button cc-button--primary" disabled={Boolean(testing)}>{testing ? 'Connecting and discovering tools…' : 'Connect and test'}</button></div></form></Modal>}{showOpenAiForm && <Modal title="OpenAI API key" onClose={() => setShowOpenAiForm(false)}><form className="cc-simple-form" onSubmit={saveOpenAiKey}><p>Paste the key from platform.openai.com. Midway encrypts it, saves it, and checks it right away — you can replace it here whenever you rotate keys.</p>{message?.tone === 'danger' && <div className="cc-form-error">{message.text}</div>}<label>API key<input name="apiKey" type="password" autoComplete="new-password" placeholder="sk-..." required /><small>Encrypted before it is saved and never shown again.</small></label><div><button type="button" className="cc-button cc-button--ghost" onClick={() => setShowOpenAiForm(false)}>Cancel</button><button className="cc-button cc-button--primary" disabled={testing === 'openai'}>{testing === 'openai' ? 'Saving and checking…' : 'Save and test'}</button></div></form></Modal>}{credConnector && <Modal title={`Update sign-in for ${credConnector.displayName}`} onClose={() => setCredConnector(null)}><form className="cc-simple-form" onSubmit={saveCredentials}><p>Enter the new sign-in. Midway saves it encrypted, then checks the connection right away.</p>{message?.tone === 'danger' && <div className="cc-form-error">{message.text}</div>}<label>Sign-in type<select name="authType" value={credAuthType} onChange={event => setCredAuthType(event.target.value)}><option value="login">Vendor account sign-in (email and password)</option><option value="bearer">Bearer token</option></select></label>{credAuthType === 'login' ? <><label>Vendor account email<input name="email" type="email" autoComplete="off" required /></label><label>Vendor account password<input name="password" type="password" autoComplete="new-password" required /><small>Locked with encryption before it is saved, and never shown again.</small></label></> : <label>Bearer token<input name="authToken" type="password" autoComplete="new-password" placeholder="Paste the vendor MCP token" required /><small>Encrypted before it is saved and never returned to the browser.</small></label>}<div><button type="button" className="cc-button cc-button--ghost" onClick={() => setCredConnector(null)}>Cancel</button><button className="cc-button cc-button--primary" disabled={testing === credConnector.id}>{testing === credConnector.id ? 'Saving and checking…' : 'Save and test'}</button></div></form></Modal>}</div>;
 }
@@ -1411,6 +1704,12 @@ function BrandLogo({ brand }) {
   }
   if (brand === 'harbor') {
     return <div className="cc-connection-logo brand-harbor" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="5.5" r="2.2"/><path d="M12 7.7V20m0 0c-4.2 0-7.4-2.7-8-6.4l2.2 1M12 20c4.2 0 7.4-2.7 8-6.4l-2.2 1M8.6 10.5h6.8"/></svg></div>;
+  }
+  if (brand === 'google') {
+    return <div className="cc-connection-logo brand-google" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9z"/><path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.5l3.3 2.6C7.2 7.8 9.4 6 12 6z"/></svg></div>;
+  }
+  if (brand === 'instagram') {
+    return <div className="cc-connection-logo brand-instagram" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg></div>;
   }
   if (brand === 'quickbooks') {
     return <div className="cc-connection-logo brand-quickbooks" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10.5"/><path d="M7.2 12a3.4 3.4 0 0 1 3.4-3.4h.5v1.8h-.5a1.6 1.6 0 1 0 0 3.2h1.3V7h1.8v8.4h-3.1A3.4 3.4 0 0 1 7.2 12zm9.6 0a3.4 3.4 0 0 1-3.4 3.4h-.5v-1.8h.5a1.6 1.6 0 1 0 0-3.2h-1.3V17h-1.8V8.6h3.1a3.4 3.4 0 0 1 3.4 3.4z" fill="white"/></svg></div>;
@@ -1461,6 +1760,7 @@ function Icon({ name, className = '' }) {
     logout: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>', refresh: '<path d="M20 6v5h-5M4 18v-5h5"/><path d="M6.1 8a7 7 0 0 1 11.7-2L20 11M4 13l2.2 5a7 7 0 0 0 11.7-2"/>',
     trend: '<path d="m3 17 6-6 4 4 8-9"/><path d="M15 6h6v6"/>', arrow: '<path d="M5 12h14M14 7l5 5-5 5"/>', plus: '<path d="M12 5v14M5 12h14"/>', message: '<path d="M4 4h16v12H8l-4 4z"/>', shield: '<path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
     paperclip: '<path d="m9 12 5-5a3 3 0 0 1 4 4l-7 7a5 5 0 0 1-7-7l7-7"/>', arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 15-5-5L5 20"/>', file: '<path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5"/>', camera: '<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>', fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 8h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M7 7h4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>', arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>', check: '<path d="m5 12 4 4L19 6"/>', alert: '<path d="M12 3 2 21h20z"/><path d="M12 9v5M12 18h.01"/>',
   };
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: paths[name] || paths.spark }} />;
@@ -1638,3 +1938,13 @@ function friendlyToolActivity(toolName = '', detail = {}) {
 function loadExternalScript(src) { return new Promise((resolve, reject) => { const existing = document.querySelector(`script[src="${src}"]`); if (existing) { if (window.Square) resolve(); else existing.addEventListener('load', resolve, { once: true }); return; } const script = document.createElement('script'); script.src = src; script.async = true; script.onload = resolve; script.onerror = () => reject(new Error('Secure payment library unavailable.')); document.head.appendChild(script); }); }
 
 createRoot(document.getElementById('root')).render(<App />);
+
+function relativeTime(value) {
+  if (!value) return 'never';
+  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60000);
+  if (!Number.isFinite(minutes)) return 'recently';
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)} hr ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
+}

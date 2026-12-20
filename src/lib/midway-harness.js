@@ -140,6 +140,8 @@ export function createMidwayHarness({
     if (!resolvedSupabase) return [];
     try {
       const rows = await loadStoreHours(resolvedSupabase);
+      const stamps = rows.map(row => row.updated_at).filter(Boolean).sort();
+      if (stamps.length) state.hoursUpdatedAt = stamps[stamps.length - 1];
       return rows.map(row => normalizeHourRow(row)).filter(Boolean);
     } catch (error) {
       console.warn('[Hours] Failed to load store_hours:', error.message);
@@ -337,6 +339,9 @@ export function createMidwayHarness({
     async getBooking(bookingCode) {
       return resolvedBookingStore.getBooking(bookingCode);
     },
+    hoursUpdatedAt() {
+      return state.hoursUpdatedAt || null;
+    },
     async listStoreHours() {
       const persisted = await safeLoadStoreHours();
       const source = persisted.length ? persisted : state.hours;
@@ -354,6 +359,7 @@ export function createMidwayHarness({
         await upsertStoreHours(resolvedSupabase, normalized);
       }
       state.hours = normalized;
+      state.hoursUpdatedAt = new Date().toISOString();
       return mergeHoursWithDefaults(normalized);
     },
     async recordDriverLicenseUpload(input) {
@@ -597,25 +603,50 @@ function withSquareCatalog(sites) {
   });
 }
 
-async function resolveInstagramFeed({ store, env, fetchImpl }) {
+// The feed is cached so every page view doesn't call Meta, and the last good
+// feed keeps showing if Instagram has a bad moment.
+const INSTAGRAM_FEED_TTL_MS = 15 * 60 * 1000;
+const instagramFeedCache = new Map();
+
+export function resetInstagramFeedCache() {
+  instagramFeedCache.clear();
+}
+
+export function resolveInstagramConfig(providerConfig = {}, envConfig = {}) {
+  // A connection made through "Connect Instagram" (stored, OAuth) wins as a
+  // whole: mixing in env defaults sent its Instagram-Login token to the
+  // Facebook Graph host, which rejects it.
+  if (providerConfig?.accessToken) {
+    return mergeInstagramProviderConfig({ feedLimit: envConfig.feedLimit }, providerConfig);
+  }
+  return mergeInstagramProviderConfig(providerConfig, envConfig);
+}
+
+async function resolveInstagramFeed({ store, env, fetchImpl, now = Date.now }) {
   const providerConfig = await store.getProviderConfig?.('instagram');
   const envConfig = instagramProviderConfigFromEnv(env);
-  const config = mergeInstagramProviderConfig(providerConfig, envConfig);
+  const config = resolveInstagramConfig(providerConfig, envConfig);
   const limit = Number(config.feedLimit || config.feed_limit || env.INSTAGRAM_FEED_LIMIT || 6);
 
   if (!config.accessToken || !(config.instagramUserId || config.externalAccountId || config.externalLocationId)) {
     return [];
   }
 
+  const key = `${String(config.accessToken).slice(-12)}:${config.instagramUserId || config.externalAccountId || ''}:${limit}`;
+  const cached = instagramFeedCache.get(key);
+  if (cached && now() - cached.at < INSTAGRAM_FEED_TTL_MS) return cached.feed;
+
   try {
-    return await fetchInstagramFeed({
+    const feed = await fetchInstagramFeed({
       config,
       limit,
       fetchImpl,
     });
+    instagramFeedCache.set(key, { at: now(), feed });
+    return feed;
   } catch (error) {
     console.warn('[Instagram] Feed sync unavailable:', error.message);
-    return [];
+    return cached?.feed ?? [];
   }
 }
 

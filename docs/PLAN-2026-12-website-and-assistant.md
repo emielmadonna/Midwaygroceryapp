@@ -2,6 +2,12 @@
 
 _Written 2026-12-19, from a full audit of `main` @ `9a4b91b`. Read alongside `docs/HANDOFF.md`._
 
+## Status (2026-12-19)
+- [x] Phase 0 baseline · [x] Phase 1 assistant · [x] Phase 2 site content + admin Website page
+- [x] Phase 3 Instagram (needs Meta app + env vars) · [x] Phase 4 Google hours sync (needs Google API access + env vars)
+- [~] Phase 5 design: hero re-framed for the snow photo; full design pass next on the canvas
+- [x] Phase 6 live cam (needs the camera's stream link — see docs/LIVE-CAM.md) · [x] Phase 7 health/cron/docs
+
 ## Goal
 
 The owner should be able to run midwayplain.com by talking to **Ask Midway**: change photos, hours, page text, Instagram and the live cam, and check the site is healthy. Store hours stay in sync with Google Maps, the Instagram feed shows on the site, a live cam is hosted, and the design gets a refresh.

@@ -6,6 +6,7 @@ import { createAgent } from '../lib/agent.js';
 import { createAgentConversationStore } from '../lib/agent-conversations.js';
 import { createOpenAiProvider } from '../lib/ai-providers/openai-provider.js';
 import { createSiteService, registerSiteTools } from '../lib/site-tools.js';
+import { createSiteContentStore } from '../lib/site-content.js';
 import { createApiTokenService } from '../lib/api-tokens.js';
 import { createCommandCenterService } from '../lib/command-center-service.js';
 import { registerCommandCenterTools } from '../lib/command-center-tools.js';
@@ -48,6 +49,8 @@ import { buildQuickBooksAuthUrl, quickbooksProviderConfigFromEnv } from '../lib/
 import { createQuickBooksService } from '../lib/quickbooks-service.js';
 import { createQuickBooksDailySales } from '../lib/quickbooks-daily-sales.js';
 import { registerQuickBooksTools } from '../lib/quickbooks-tools.js';
+import { createGoogleBusinessService, registerGoogleBusinessTools } from '../lib/google-business-service.js';
+import { createLiveCamProxy } from '../lib/live-cam-proxy.js';
 
 export function createApiRouter({
   store = null,
@@ -148,8 +151,19 @@ export function createApiRouter({
   registerXeroTools(toolRegistry, { xeroService, env });
   const quickbooksService = createQuickBooksService({ store: resolvedStore, env, fetchImpl });
   registerQuickBooksTools(toolRegistry, { quickbooksService, env });
-  const siteService = createSiteService({ store: resolvedStore, providerConnections });
+  const siteContent = createSiteContentStore({ supabase, env, tenantId: resolvedStore.tenantId || 'midway' });
+  const googleBusiness = createGoogleBusinessService({ store: resolvedStore, siteContent, env, fetchImpl });
+  const siteService = createSiteService({
+    store: resolvedStore,
+    providerConnections,
+    siteContent,
+    commandCenter,
+    // Website/chat edits go straight to Google Maps when it's connected.
+    onHoursChanged: () => googleBusiness.afterLocalHoursChange(),
+    onFuelChanged: input => googleBusiness.pushFuelTypes(input),
+  });
   registerSiteTools(toolRegistry, { siteService });
+  registerGoogleBusinessTools(toolRegistry, { googleBusiness });
   const mcpServer = createMcpServer({ registry: toolRegistry, store: resolvedStore });
   const buildOpenAiProvider = async () => {
     const saved = await providerConnections.getProviderConfig('openai');
@@ -200,11 +214,26 @@ export function createApiRouter({
   router.get('/cron/instagram-refresh', runInstagramCronRefresh);
   router.post('/cron/instagram-refresh', runInstagramCronRefresh);
 
+  const runGoogleHoursCron = async (req, res) => {
+    try {
+      requireCronAuth(req, env);
+      const data = await googleBusiness.sync();
+      res.status(data.ok === false ? 502 : 200).json({ ok: data.ok !== false, data });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'GOOGLE_HOURS_CRON_FAILED', error.statusCode || 502);
+    }
+  };
+  router.get('/cron/google-hours-sync', runGoogleHoursCron);
+  router.post('/cron/google-hours-sync', runGoogleHoursCron);
+
   router.get('/health', async (_req, res) => {
-    const [square, openai, connectors] = await Promise.all([
+    const [square, openai, connectors, google, instagram, content] = await Promise.all([
       commandCenter.getSquareSnapshot(),
       providerConnections.getOpenAiStatus().catch(error => ({ status: 'error', errorMessage: error.message })),
       commandCenter.listConnectors().catch(error => [{ status: 'error', errorMessage: error.message }]),
+      googleBusiness.status().catch(error => ({ status: 'error', errorMessage: error.message })),
+      siteService.instagramStatus().catch(error => ({ status: 'error', errorMessage: error.message })),
+      siteContent.load().catch(() => null),
     ]);
     const persistenceReady = Boolean(supabase);
     const coreReady = persistenceReady && square.connected === true;
@@ -221,6 +250,11 @@ export function createApiRouter({
         vendorConnections: connectors.filter(connector => connector.status === 'connected').length,
         vendorConnectionErrors: connectors.filter(connector => connector.status === 'error').length,
       },
+      google: { ready: google.status === 'connected' && Boolean(google.locationName), status: google.status, lastSyncAt: google.lastSyncAt ?? null, errorMessage: google.errorMessage ?? null },
+      instagram: { ready: instagram.status === 'connected', status: instagram.status ?? null, postsOnSite: instagram.postsOnSite ?? 0 },
+      siteContent: { ready: siteContent.persistence !== 'unavailable', storage: siteContent.persistence ?? 'unknown' },
+      liveCam: { enabled: Boolean(content?.liveCam?.enabled && content?.liveCam?.url), provider: content?.liveCam?.provider ?? null },
+      cron: { authConfigured: Boolean(env.CRON_SECRET || env.MIDWAY_CRON_SECRET || env.VERCEL_CRON_SECRET) },
       checkedAt: new Date().toISOString(),
     };
     res.json({ ok: true, data });
@@ -365,6 +399,23 @@ export function createApiRouter({
     tenantId: resolvedStore.tenantId,
   }));
 
+  const liveCamProxy = createLiveCamProxy({ siteContent, fetchImpl });
+  router.get('/public/live-cam.jpg', async (_req, res) => {
+    try {
+      const frame = await liveCamProxy.latest();
+      if (!frame) return res.status(404).json(apiError('LIVE_CAM_OFF', 'The live cam is not turned on.'));
+      res.set({
+        'Content-Type': frame.type,
+        'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=300',
+        'Last-Modified': frame.lastModified,
+        'X-Midway-Cam': frame.stale ? 'stale' : 'fresh',
+      });
+      res.send(frame.body);
+    } catch (error) {
+      res.status(502).json(apiError('LIVE_CAM_UNAVAILABLE', error.message));
+    }
+  });
+
   router.get('/public/bootstrap', async (req, res) => {
     try {
       const featureFlags = resolvedStore.flags?.() ?? {};
@@ -385,13 +436,21 @@ export function createApiRouter({
         }
       }
 
-      res.json({
-        ok: true,
-        data: await resolvedStore.publicBootstrap({
-          startDate: req.query.startDate,
-          endDate: req.query.endDate,
-        }),
+      // Pick up hours edited in Google Maps (throttled; waits at most ~2.5s).
+      await googleBusiness.syncIfStale?.().catch(error => console.warn('[GoogleBusiness] Sync on load failed:', error.message));
+
+      const bootstrap = await resolvedStore.publicBootstrap({
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
       });
+      let content = null;
+      try {
+        content = await siteContent.publicView({ timezone: bootstrap.settings?.timezone || 'America/Los_Angeles' });
+      } catch (error) {
+        console.warn('[SiteContent] Unavailable for bootstrap:', error.message);
+      }
+      const hoursUpdatedAt = resolvedStore.hoursUpdatedAt?.() || null;
+      res.json({ ok: true, data: { ...bootstrap, ...(content || {}), hoursUpdatedAt } });
     } catch (error) {
       res.status(502).json(apiError('PUBLIC_BOOTSTRAP_UNAVAILABLE', error.message));
     }
@@ -941,6 +1000,7 @@ export function createApiRouter({
       requireAdminRole(req.adminUser, ['owner']);
       const rows = Array.isArray(req.body?.hours) ? req.body.hours : [];
       const data = await resolvedStore.updateStoreHours?.(rows);
+      await googleBusiness.afterLocalHoursChange().catch(() => null);
       await resolvedStore.recordAuditLog?.({
         action: 'store_hours.update',
         actor: req.adminUser,
@@ -1114,6 +1174,75 @@ export function createApiRouter({
     }
   });
 
+  // ─── Google Business Profile (Google Maps listing) ───────────────────────
+  const googleAction = (handler, code) => async (req, res) => {
+    try {
+      requireAdminRole(req.adminUser, code === 'status' ? undefined : ['owner']);
+      const data = await handler(req);
+      if (code !== 'status') {
+        await resolvedStore.recordAuditLog?.({ action: `provider.google_business.${code}`, actor: req.adminUser, targetType: 'provider_connection', targetId: 'google_business', metadata: {} });
+      }
+      res.json({ ok: true, data });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'GOOGLE_BUSINESS_FAILED', error.statusCode || 400);
+    }
+  };
+  router.get('/admin/providers/google-business', googleAction(() => googleBusiness.status(), 'status'));
+  router.post('/admin/providers/google-business/oauth/start', googleAction(req => googleBusiness.startAuth({ redirectUri: req.body?.redirectUri }), 'oauth_start'));
+  router.post('/admin/providers/google-business/oauth/callback', googleAction(req => googleBusiness.completeAuth({ code: req.body?.code, state: req.body?.state, redirectUri: req.body?.redirectUri, actor: req.adminUser }), 'oauth_complete'));
+  router.post('/admin/providers/google-business/location', googleAction(req => googleBusiness.selectLocation({ locationName: req.body?.locationName, actor: req.adminUser }), 'select_location'));
+  router.post('/admin/providers/google-business/sync', googleAction(() => googleBusiness.sync(), 'sync'));
+  router.post('/admin/providers/google-business/push-fuel', googleAction(async () => googleBusiness.pushFuelTypes({ fuel: (await siteContent.load()).fuel }), 'push_fuel'));
+  router.delete('/admin/providers/google-business', googleAction(req => googleBusiness.disconnect({ actor: req.adminUser }), 'disconnect'));
+
+  // ─── Website content (photos, holiday hours, banner, live cam, copy) ─────
+  router.get('/admin/site-content', async (req, res) => {
+    try {
+      requireAdminRole(req.adminUser);
+      const [content, photos, hours] = await Promise.all([
+        siteContent.load({ fresh: true }),
+        siteService.listPhotos(),
+        siteService.listHours(),
+      ]);
+      res.json({ ok: true, data: { content, photos, hours, storage: siteContent.persistence } });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'SITE_CONTENT_UNAVAILABLE', error.statusCode || 400);
+    }
+  });
+
+  const siteAction = (handler, code) => async (req, res) => {
+    try {
+      requireAdminRole(req.adminUser, ['owner']);
+      const data = await handler({ ...(req.body || {}), actor: req.adminUser });
+      await resolvedStore.recordAuditLog?.({
+        action: `site.${code}`,
+        actor: req.adminUser,
+        targetType: 'site_content',
+        targetId: code,
+        metadata: {},
+      });
+      res.json({ ok: true, data });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'SITE_CONTENT_UPDATE_FAILED', error.statusCode || 400);
+    }
+  };
+  router.put('/admin/site-content/hours', siteAction(input => siteService.updateHours(input), 'hours'));
+  router.put('/admin/site-content/special-hours', siteAction(input => siteService.setSpecialHours(input), 'special_hours'));
+  router.put('/admin/site-content/photo', siteAction(input => siteService.setPhoto(input), 'photo'));
+  router.delete('/admin/site-content/photo', siteAction(input => siteService.removePhoto(input), 'photo_remove'));
+  router.put('/admin/site-content/announcement', siteAction(input => siteService.setAnnouncement(input), 'announcement'));
+  router.put('/admin/site-content/copy', siteAction(input => siteService.updateCopy(input), 'copy'));
+  router.put('/admin/site-content/fuel', siteAction(input => siteService.setFuelOfferings(input), 'fuel'));
+  router.put('/admin/site-content/live-cam', siteAction(input => siteService.setLiveCam(input), 'live_cam'));
+  router.post('/admin/site-content/photo-upload-url', siteAction(input => siteContent.createImageUploadUrl(input), 'photo_upload_url'));
+  // Small photos (already shrunk in the browser) can be posted inline.
+  router.post('/admin/site-content/photo-inline', siteAction(async ({ dataUrl, fileName, slot, alt, actor }) => {
+    const match = String(dataUrl || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if (!match) throw badRequest('Send a JPEG, PNG or WebP photo.', 'SITE_PHOTO_TYPE');
+    const uploaded = await siteContent.uploadImage({ buffer: Buffer.from(match[2], 'base64'), contentType: match[1], fileName });
+    return siteService.setPhoto({ slot, alt, actor, prepared: uploaded });
+  }, 'photo'));
+
   router.get('/admin/agent/conversations/:id/pending', async (req, res) => {
     try {
       resolvedStore.requireFeature?.('ai.command_box', { role: req.adminUser.role });
@@ -1185,7 +1314,7 @@ export function createApiRouter({
           return '';
         }
       };
-      const parsedAttachments = await parseAgentAttachments(resolvedAttachments, { commandCenter, onEvent, transcribeChunk });
+      const parsedAttachments = await parseAgentAttachments(resolvedAttachments, { commandCenter, onEvent, transcribeChunk, saveImages: true });
 
       // Follow-up turns ("proceed", corrections, approvals) must still SEE the
       // document: persisted history only keeps the text, so re-hydrate the most
@@ -3076,7 +3205,7 @@ function dataUrlByteSize(dataUrl = '') {
   return Math.floor(base64.length * 0.75);
 }
 
-async function parseAgentAttachments(attachments = [], { commandCenter, onEvent = null, transcribeChunk = null } = {}) {
+async function parseAgentAttachments(attachments = [], { commandCenter, onEvent = null, transcribeChunk = null, saveImages = false } = {}) {
   if (!Array.isArray(attachments)) throw badRequest('attachments must be an array.', 'AGENT_ATTACHMENTS_INVALID');
   if (attachments.length > 3) throw badRequest('Attach up to three files at a time.', 'AGENT_ATTACHMENTS_LIMIT');
   const allowedTypes = commandCenterContentTypes();
@@ -3156,9 +3285,21 @@ async function parseAgentAttachments(attachments = [], { commandCenter, onEvent 
     if (sizeBytes > 28 * 1024 * 1024 || totalBytes > 32 * 1024 * 1024) {
       throw badRequest('Attachments must be under 28 MB each and 32 MB total.', 'AGENT_ATTACHMENT_SIZE');
     }
-    metadata.push({ name: fileName, type: contentType, sizeBytes, uploadId: attachment?.uploadId || null, ...pageInfo });
+    let uploadId = attachment?.uploadId || null;
+    // Keep chat photos in storage so the assistant can put them on the
+    // website (set_site_photo takes this uploadId).
+    if (!uploadId && contentType.startsWith('image/') && commandCenter?.saveUpload && saveImages) {
+      try {
+        const saved = await commandCenter.saveUpload({ fileName, contentType, buffer: Buffer.from(match[2], 'base64'), sizeBytes, purpose: 'assistant' });
+        if (saved?.storagePath) uploadId = saved.id;
+      } catch (error) {
+        console.warn('[Agent] Could not keep chat photo:', error.message);
+      }
+    }
+    metadata.push({ name: fileName, type: contentType, sizeBytes, uploadId, ...pageInfo });
     if (contentType.startsWith('image/')) {
       content.push({ type: 'input_image', image_url: dataUrl, detail: 'high' });
+      if (uploadId) content.push({ type: 'input_text', text: `(Photo "${fileName}" is saved as uploadId ${uploadId}. To put it on the website, call set_site_photo with this uploadId.)` });
     } else {
       content.push({ type: 'input_file', filename: fileName, file_data: dataUrl, detail: contentType === 'application/pdf' ? 'high' : undefined });
     }
