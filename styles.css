@@ -2855,19 +2855,20 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #find .find{ align-items:start; }
 }
 @media (min-width:861px){ html.snap-home #find .hours .h-row{ padding:9px 0; } }
-/* Desktop: the photo is the whole first screen; the Today cards float on its bottom edge as a slim glass row.
+/* Desktop: the photo is the whole first screen; the Today cards float on its bottom edge in the nav's own
+   frosted style (same tint, blur and hairline). Sizes follow the window so the row fits any screen.
    On phones they keep their own screen. */
 @media (min-width:861px){
   html.snap-home #root > header.hero{ min-height:0 !important; height:100svh; padding-bottom:var(--today-h, 150px); box-sizing:border-box; }
   html.snap-home #root > .today-screen{ min-height:0; padding:0; gap:0; scroll-snap-align:none; justify-content:flex-start; position:relative; z-index:3; margin-top:calc(-1 * var(--today-h, 150px)); background:transparent; pointer-events:none; }
   html.snap-home #root > .today-screen > .marquee{ display:none; }
-  html.snap-home #root > .today-screen > .today-cards{ background:transparent !important; width:min(100%, 960px); margin:0 auto; padding:0 var(--pad) 28px; gap:10px !important; pointer-events:auto; }
-  html.snap-home #root > .today-screen .tc{ background:rgba(13,13,15,.42) !important; -webkit-backdrop-filter:blur(14px) saturate(1.2); backdrop-filter:blur(14px) saturate(1.2); border:1px solid rgba(241,240,235,.16) !important; border-radius:18px !important; padding:14px 18px 15px !important; box-shadow:0 10px 30px rgba(0,0,0,.25); }
-  html.snap-home #root > .today-screen .tc-l{ font:600 12px var(--sans) !important; color:rgba(241,240,235,.72) !important; margin-bottom:6px; }
-  html.snap-home #root > .today-screen .tc-v{ font-size:30px !important; }
-  html.snap-home #root > .today-screen .tc-v small{ font-size:15px !important; }
-  html.snap-home #root > .today-screen .tc-s{ margin-top:6px; font-size:12px !important; line-height:1.35 !important; color:rgba(241,240,235,.75) !important; }
-  html.snap-home #root > .today-screen .tc-bar{ margin-top:8px; }
+  html.snap-home #root > .today-screen > .today-cards{ background:transparent !important; width:min(100%, clamp(720px, 68vw, 1080px)); margin:0 auto; padding:0 var(--pad) clamp(16px, 3.2vh, 36px); gap:clamp(8px, 1vw, 14px) !important; pointer-events:auto; }
+  html.snap-home #root > .today-screen .tc{ background:color-mix(in srgb, var(--paper) 92%, transparent) !important; -webkit-backdrop-filter:blur(18px) saturate(112%); backdrop-filter:blur(18px) saturate(112%); border:1px solid var(--rule) !important; border-radius:clamp(14px, 1.4vw, 20px) !important; padding:clamp(10px, 1.6vh, 18px) clamp(14px, 1.4vw, 22px) !important; box-shadow:none; }
+  html.snap-home #root > .today-screen .tc-l{ font:600 clamp(11px, 1.3vh, 13px) var(--sans) !important; color:var(--mute) !important; margin-bottom:clamp(4px, .7vh, 8px); }
+  html.snap-home #root > .today-screen .tc-v{ font-size:clamp(24px, 3.4vh, 36px) !important; }
+  html.snap-home #root > .today-screen .tc-v small{ font-size:clamp(13px, 1.7vh, 17px) !important; }
+  html.snap-home #root > .today-screen .tc-s{ margin-top:clamp(4px, .7vh, 8px); font-size:clamp(11px, 1.35vh, 13px) !important; line-height:1.35 !important; color:var(--ink-2) !important; }
+  html.snap-home #root > .today-screen .tc-bar{ margin-top:clamp(5px, .9vh, 9px); }
 }
 
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
