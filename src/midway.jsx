@@ -493,8 +493,8 @@ const lowestPrice = (items = []) => {
   return `from $${Number.isInteger(min) ? min : min.toFixed(2)}`;
 };
 
-// The menu starts closed: one centered bar (categories + counts). Tapping it
-// slides out a single menu with every item as name … price, size underneath.
+// The menu starts closed: the "Menu" title is a drop-down. Tapping it folds
+// out a single menu with every item as name … price, size underneath.
 const Coffee = ({ menu = COFFEE }) => {
   const [open, setOpen] = useState(false);
   if (!menu || Object.keys(menu).length === 0) return null;
@@ -503,16 +503,12 @@ const Coffee = ({ menu = COFFEE }) => {
   return (
   <section className={`section reveal coffee-section${open ? ' is-open' : ''}`} id="coffee" style={{ background: 'var(--paper)' }}>
     <div className="head menu-head">
-      <h2 className="menu-title">Menu</h2>
+      <button type="button" className="menu-trigger" aria-expanded={open} aria-controls="coffee-menu" onClick={() => setOpen(v => !v)}>
+        <h2 className="menu-title">Menu</h2>
+        <i className="menu-chevron" aria-hidden="true" />
+      </button>
+      <p className="menu-sub">{cats.map(([cat]) => cat).join(' · ')} — tap to {open ? 'close' : 'open'}</p>
     </div>
-    <button type="button" className="menu-bar" aria-expanded={open} aria-controls="coffee-menu" onClick={() => setOpen(v => !v)}>
-      <span className="menu-bar-cats">
-        {cats.map(([cat, items]) => (
-          <span className="menu-chip" key={cat}>{cat}<b>{items.length}</b><small>{lowestPrice(items)}</small></span>
-        ))}
-      </span>
-      <span className="menu-bar-cta">{open ? 'Close the menu' : 'Open the menu'}<i className="menu-chevron" aria-hidden="true" /></span>
-    </button>
     <div className="menu-panel" id="coffee-menu" aria-hidden={!open}>
       <div className="menu-panel-inner">
         <div className="menu-sheet">
