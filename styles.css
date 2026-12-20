@@ -2979,3 +2979,14 @@ html, body{ overflow-x:clip; }
 /* Menu title: an invisible twin of the chevron on the left keeps the word itself dead centre. */
 .menu-trigger::before{ content:""; flex:none; width:20px; height:20px; }
 @media (max-width:600px){ .menu-trigger::before{ width:15px; height:15px; } }
+
+/* ---- Phone: one gutter. Every container sits 20px from the ribbon and 20px from the right edge ---- */
+@media (max-width: 600px) {
+  .section, .today-cards, .foot, #root > .today-screen > .today-cards { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+  .hero-redesign .hero-copy { margin-right: 0 !important; }
+  #root > #top { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+  /* Live cam: full container width, taller 4:5 frame on the pump and road */
+  #root #live .live-cam { width: 100%; max-width: none; margin-inline: 0; aspect-ratio: 4 / 5; }
+  #root #live .live-cam img { object-position: 58% 60%; }
+  #root #live .cam-meta { max-width: none; }
+}

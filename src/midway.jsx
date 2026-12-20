@@ -2396,6 +2396,10 @@ const Foot = ({ visible = {}, phone = '', address = '', instagramUrl = '' }) => 
         <h4>Visit</h4>
         {visible.events && <a href="#events">Events</a>}
         <a href="#find">Find Us</a>
+        <a href="/webcam">Live webcam</a>
+        <a href="/lake-wenatchee">Lake Wenatchee supplies</a>
+        <a href="/rv-park">RV park</a>
+        <a href="/tent-camping">Tent camping</a>
         {address && <a href={directionsHref(address)} target="_blank" rel="noreferrer">Directions</a>}
       </div>
       <div>
