@@ -932,6 +932,9 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
   #root .book-wrap .book-form.wiz, #root .book-wrap .siteplan{ height:490px !important; aspect-ratio:auto; }
   #root #live .live-cam, #root #live .cam-meta{ width:100%; max-width:calc(610px * 16 / 9); margin-inline:auto; }
   #root #find .hours .h-row{ padding:9px 0; }
+  /* Today cards + ticker share the hero screen on desktop (phone keeps them on their own screen) */
+  #root > .today-screen{ min-height:0; padding-top:0; gap:0; justify-content:flex-start; }
+  #root > header.hero{ min-height:0 !important; height:calc(900px - 308px); }
 }
 @media (max-width:600px){ #root > header, #root > section, #root > .today-screen{ min-height:844px; } }
 
