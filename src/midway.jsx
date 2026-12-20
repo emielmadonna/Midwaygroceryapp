@@ -2443,6 +2443,7 @@ const App = () => {
         <TodayCards sites={sites} bootstrap={bootstrap} />
         <Marquee />
       </div>
+      {visibleSections.instagram && <Instagram settings={bootstrap.settings || {}} />}
       {visibleSections.products && <OrderAhead products={bootstrap.products || []} onCheckout={orderCheckout} onPay={orderPay} />}
       {visibleSections.coffee && <Coffee menu={bootstrap.coffeeMenu || COFFEE} />}
       {visibleSections.rvBooking && (
@@ -2462,7 +2463,6 @@ const App = () => {
       {visibleSections.events && <Events events={bootstrap.events || []} />}
       {visibleSections.liveCam && <LiveCam cam={bootstrap.liveCam} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} />}
       {visibleSections.gallery && <Gallery photos={bootstrap.gallery} />}
-      {visibleSections.instagram && <Instagram settings={bootstrap.settings || {}} />}
       <Find phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} fuel={bootstrap.fuel || null} hoursUpdatedAt={bootstrap.hoursUpdatedAt || null} />
       <Foot
         phone={bootstrap.settings?.phone}
