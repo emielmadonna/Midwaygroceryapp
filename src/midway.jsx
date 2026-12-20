@@ -425,7 +425,7 @@ const Hero = ({ flags = {}, heroImage = null, copy = {} }) => (
     <div className="hero-shade" aria-hidden="true" />
     <div className="hero-copy">
       <h1 className="hero-headline">{copy.heroHeadline || 'Gas, coffee, ice cream, and the essentials.'}</h1>
-      <p className="hero-lede">{copy.heroLede || '24/7 fuel, espresso, soft serve and full-hookup campsites in Plain, Washington.'}</p>
+      <p className="hero-lede">{copy.heroLede || '+ Full-hookup campsites in Plain, Washington.'}</p>
       <div className="hero-actions">
         {flags.rvBooking && <a href="#stay" className="hero-link hero-primary">Book a site <span>→</span></a>}
         {flags.products && <a href="#order" className="hero-link hero-secondary">Order this week</a>}
@@ -464,7 +464,7 @@ const TodayCards = ({ sites, bootstrap }) => {
           <div className="tc-l">Camp sites open <span className="tc-go">→</span></div>
           <div className="tc-v"><span className="avail-n2">{open}</span><small>/<span className="avail-t">{total}</span></small></div>
           <div className="tc-bar"><i style={{ width: `${(open / total) * 100}%` }} /></div>
-          <div className="tc-s">Full hookups &amp; tent sites. Tap to pick one.</div>
+          <div className="tc-s">Full hookups &amp; tent sites. (Click Me)</div>
         </a>
       )}
     </section>
@@ -2054,7 +2054,6 @@ const Instagram = ({ settings = {} }) => {
   return (
     <section className="section reveal instagram-section" id="instagram">
       <div className="instagram-head">
-        <div className="ig-title"><h2>Follow <em>Midway.</em></h2></div>
         <a className="ig-profile" href={profileUrl} target="_blank" rel="noopener">
           <span className="ig-ring"><span className="ig-avatar"><img src="/assets/midway-logo.png" alt="" /></span></span>
           <span className="ig-id"><span className="ig-handle">{handle} <span className="ig-glyph">{IG_GLYPH}</span></span><span className="ig-sub">Gas &amp; Grocery · Plain, WA</span></span>
@@ -2220,7 +2219,7 @@ const SnapshotCam = ({ src, title }) => {
     <>
       <div className="live-cam"><img src={frame.url} alt={`${title} — latest camera photo`} /></div>
       <div className="cam-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
-        <p className="cam-note" style={{ margin: 0 }}><span className="cam-updated" style={{ opacity: 0.75 }}>{mins < 1 ? `Updated just now (${time})` : `Updated ${mins} min ago (${time})`}</span></p>
+        <p className="cam-note" style={{ margin: 0 }}><span className="cam-updated" style={{ opacity: 0.75 }}>{mins < 1 ? `Webcam updated just now (${time})` : `Webcam updated ${mins} min ago (${time})`}</span></p>
         <button type="button" className="cam-refresh" disabled={busy} onClick={refresh} style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: '1px solid var(--rule-2)', background: 'transparent', color: 'var(--ink)', font: '600 13px/1 var(--sans)', cursor: 'pointer' }}>{busy ? 'Refreshing…' : '↻ Refresh camera'}</button>
       </div>
     </>
