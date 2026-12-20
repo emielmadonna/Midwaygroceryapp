@@ -51,9 +51,24 @@ const FALLBACK_SETTINGS = {
 // Single source of truth: src/lib/default-hours.js (shared with the server harness).
 const FALLBACK_HOURS = defaultStoreHours();
 
-// First day of the 2026 season. Before this date the store shows "Opens Thu, Jun 19".
-const SEASON_OPEN_DATE = '2026-06-19';
-const beforeSeason = new Date().toISOString().slice(0, 10) < SEASON_OPEN_DATE;
+// The store's own clock: "today" and "open now" follow Plain, WA — not the
+// visitor's device time zone.
+const STORE_TIMEZONE = 'America/Los_Angeles';
+const storeNowParts = (timeZone = STORE_TIMEZONE) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  return {
+    day: String(parts.weekday || '').toLowerCase(),
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+  };
+};
+const clockMinutes = (label = '') => {
+  const match = String(label).trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (!match) return null;
+  return ((Number(match[1]) % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(match[2] || 0);
+};
 const FALLBACK_RV_SITES = STATIC_RV_SITES.map(site => {
   const denormalized = denormalizeMapSite(site);
   return {
@@ -144,9 +159,26 @@ const normalizedHours = (hours = []) => hours
   .filter(Boolean)
   .sort((a, b) => DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day));
 
-const todayHour = (hours = []) => {
-  const today = DAY_ORDER[new Date().getDay()];
-  return normalizedHours(hours).find(hour => hour.day === today) || null;
+// Today's hours in the store time zone; a holiday entry for today wins.
+const todayHour = (hours = [], specialHours = []) => {
+  const now = storeNowParts();
+  const special = (specialHours || []).find(row => row.date === now.date);
+  if (special) return { day: now.day, ...special, special: true };
+  return normalizedHours(hours).find(hour => hour.day === now.day) || null;
+};
+const isOpenNow = (hour) => {
+  if (!hour || hour.closed) return false;
+  const open = clockMinutes(hour.open);
+  const close = clockMinutes(hour.close);
+  if (open == null || close == null) return false;
+  const { minutes } = storeNowParts();
+  return close > open ? minutes >= open && minutes < close : minutes >= open || minutes < close;
+};
+const specialDateLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const FUEL_LABELS = { unleaded: 'Unleaded', diesel: 'Diesel', premium: 'Premium', 'non-ethanol': 'Non-ethanol', propane: 'Propane' };
+const fuelPhrase = (fuel) => {
+  const names = (fuel?.types?.length ? fuel.types : ['unleaded', 'diesel']).map(type => FUEL_LABELS[type] || type);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names.at(-1)}` : names[0];
 };
 
 const hourLabel = (hour) => {
@@ -318,6 +350,7 @@ const Nav = ({ visible = {}, phone = '', address = '' }) => {
         {visible.coffee && <a href="#coffee">Coffee</a>}
         {visible.rvBooking && <a href="#stay">RV Sites</a>}
         {visible.events && <a href="#events">Events</a>}
+        {visible.liveCam && <a href="#live">Live Cam</a>}
         {visible.instagram && <a href="#instagram">Instagram</a>}
         <a href="#find">Find Us</a>
       </div>
@@ -331,11 +364,16 @@ const Nav = ({ visible = {}, phone = '', address = '' }) => {
 };
 
 // ─── Hero ─────────────────────────────────────────────────────────────────
-const Hero = ({ flags = {}, hours = [], heroImage = null }) => {
-  const today = todayHour(hours);
-  const statusLabel = beforeSeason
-    ? 'Opens Thu, Jun 19'
-    : (today && !today.closed ? `Store open · ${hourLabel(today)}` : (today?.closed ? 'Closed today' : 'Store hours vary'));
+const Hero = ({ flags = {}, hours = [], specialHours = [], heroImage = null, copy = {}, fuel = null }) => {
+  const today = todayHour(hours, specialHours);
+  const openNow = isOpenNow(today);
+  const statusLabel = today?.closed
+    ? `Closed today${today.note ? ` · ${today.note}` : ''}`
+    : today
+      ? `${openNow ? 'Open now' : 'Store hours'} · ${hourLabel(today)}${today.special && today.note ? ` (${today.note})` : ''}`
+      : 'Store hours vary';
+  const fuelText = fuelPhrase(fuel);
+  const allDay = fuel?.open24h !== false;
   return (
     <header id="top" className="hero hero-redesign">
       <img
@@ -348,12 +386,12 @@ const Hero = ({ flags = {}, hours = [], heroImage = null }) => {
       <div className="hero-shade" aria-hidden="true" />
       <div className="hero-copy">
         <div className="hero-status">
-          <a className="hero-status-open" href="#find" title="See our full hours"><i /> {statusLabel}</a>
+          <a className={`hero-status-open${openNow ? '' : ' is-closed'}`} href="#find" title="See our full hours"><i /> {statusLabel}</a>
           <span className="hero-status-sep">/</span>
-          <span className="hero-status-gas">Unleaded &amp; diesel 24/7</span>
+          <span className="hero-status-gas">{fuelText}{allDay ? ' 24/7' : ''}</span>
         </div>
-        <h1 className="hero-headline">Gas, coffee, ice cream, and the essentials.</h1>
-        <p className="hero-lede">Your stop on Chiwawa Loop Road for 24/7 unleaded and diesel, espresso and soft serve, real groceries, and full-hookup campsites — in Plain, Washington.</p>
+        <h1 className="hero-headline">{copy.heroHeadline || 'Gas, coffee, ice cream, and the essentials.'}</h1>
+        <p className="hero-lede">{copy.heroLede || `Your stop on Chiwawa Loop Road for ${allDay ? '24/7 ' : ''}${fuelText.toLowerCase()} fuel, espresso and soft serve, real groceries, and full-hookup campsites — in Plain, Washington.`}</p>
         <div className="hero-actions">
           {flags.rvBooking && <a href="#stay" className="hero-link hero-primary">Book a site <span>→</span></a>}
           {flags.products && <a href="#order" className="hero-link hero-secondary">Order this week</a>}
@@ -367,7 +405,7 @@ const Hero = ({ flags = {}, hours = [], heroImage = null }) => {
 const Ticker = ({ onJumpStay, sites, bootstrap }) => {
   const openCount = sites.filter(s => !s.taken).length;
   const fuel = bootstrap.fuelPrices || [];
-  const today = todayHour(bootstrap.hours || []);
+  const today = todayHour(bootstrap.hours || [], bootstrap.specialHours || []);
   const hasFuel = Boolean(bootstrap.featureFlags?.fuel && fuel.length);
   const hasRvBooking = Boolean(bootstrap.featureFlags?.rvBooking && sites.length);
   const nonEthanol = fuel.find(p => p.type === 'unleaded') || fuel[0];
@@ -376,14 +414,14 @@ const Ticker = ({ onJumpStay, sites, bootstrap }) => {
       {today && (
         <a className="today-hours-link" href="#find" title="See our full hours">
           <div className="l">Store today</div>
-          <div className="v">{beforeSeason ? 'Closed' : compactHour(today)}</div>
-          <div className="s">{beforeSeason ? 'Opens Thu, Jun 19' : (today.closed ? 'Closed today' : hourLabel(today))}</div>
+          <div className="v">{compactHour(today)}</div>
+          <div className="s">{today.closed ? `Closed today${today.note ? ` · ${today.note}` : ''}` : `${hourLabel(today)}${today.note ? ` · ${today.note}` : ''}`}</div>
         </a>
       )}
       <div className="gas">
-        <div className="l">Unleaded &amp; diesel</div>
-        <div className="v accent">24/7</div>
-        <div className="s">Pay at the pump, any hour</div>
+        <div className="l">{fuelPhrase(bootstrap.fuel)}</div>
+        <div className="v accent">{bootstrap.fuel?.open24h === false ? 'Fuel' : '24/7'}</div>
+        <div className="s">{bootstrap.fuel?.note || 'Pay at the pump, any hour'}</div>
       </div>
       {hasFuel && nonEthanol && (
         <div>
@@ -1771,8 +1809,140 @@ function normalizeBootstrap(data = {}) {
   };
 }
 
+// ─── Announcement banner ───────────────────────────────────────────────────
+const Announcement = ({ announcement }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    const sync = () => document.documentElement.style.setProperty('--announcement-h', `${node.offsetHeight}px`);
+    sync();
+    document.body.classList.add('has-announcement');
+    window.addEventListener('resize', sync);
+    return () => {
+      window.removeEventListener('resize', sync);
+      document.body.classList.remove('has-announcement');
+    };
+  }, [announcement.text]);
+  return (
+    <div ref={ref} className={`announcement tone-${announcement.tone || 'info'}`} role="status">
+      <span>{announcement.text}</span>
+      {announcement.linkUrl && (
+        <a href={announcement.linkUrl}>{announcement.linkLabel || 'Details'} →</a>
+      )}
+    </div>
+  );
+};
+
+// ─── Live cam ──────────────────────────────────────────────────────────────
+const youtubeEmbed = (url = '') => {
+  try {
+    const parsed = new URL(url);
+    if (parsed.pathname.startsWith('/embed/')) return url;
+    const id = parsed.hostname === 'youtu.be'
+      ? parsed.pathname.slice(1)
+      : parsed.pathname.startsWith('/live/') ? parsed.pathname.split('/')[2] : parsed.searchParams.get('v');
+    return id ? `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&playsinline=1` : url;
+  } catch {
+    return url;
+  }
+};
+
+const HlsPlayer = ({ src, title }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return undefined;
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = src;
+      return undefined;
+    }
+    let hls = null;
+    let cancelled = false;
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+    script.async = true;
+    script.onload = () => {
+      if (cancelled || !window.Hls?.isSupported()) return;
+      hls = new window.Hls({ lowLatencyMode: true });
+      hls.loadSource(src);
+      hls.attachMedia(video);
+    };
+    document.head.appendChild(script);
+    return () => { cancelled = true; hls?.destroy(); };
+  }, [src]);
+  return <video ref={ref} title={title} autoPlay muted playsInline controls />;
+};
+
+const SnapshotCam = ({ src, title }) => {
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const joiner = src.includes('?') ? '&' : '?';
+  return <img src={`${src}${joiner}t=${tick}`} alt={title} />;
+};
+
+const LiveCam = ({ cam, hours = [], specialHours = [] }) => {
+  const [visible, setVisible] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !('IntersectionObserver' in window)) { setVisible(true); return undefined; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '200px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const offline = cam.onlyDuringOpenHours && !isOpenNow(todayHour(hours, specialHours));
+  const title = cam.title || 'Live from Midway';
+  let player = null;
+  if (offline) player = <div className="cam-offline">{cam.offlineMessage || 'The camera is offline right now.'}</div>;
+  else if (!visible) player = <div className="cam-offline">Loading the live view…</div>;
+  else if (cam.provider === 'hls') player = <HlsPlayer src={cam.url} title={title} />;
+  else if (cam.provider === 'snapshot') player = <SnapshotCam src={cam.url} title={title} />;
+  else player = (
+    <iframe
+      title={title}
+      src={cam.provider === 'youtube' ? youtubeEmbed(cam.url) : cam.url}
+      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+      allowFullScreen
+      loading="lazy"
+      referrerPolicy="strict-origin-when-cross-origin"
+    />
+  );
+  return (
+    <section className="section" id="live" ref={ref}>
+      <div className="head">
+        <h2>Live from <em>Midway.</em></h2>
+        <p>{title}. Check the weather, the snow, and the pumps before you head up Chiwawa Loop Road.</p>
+      </div>
+      <div className="live-cam">{player}</div>
+      <p className="cam-note">Live view of public areas outside the store.</p>
+    </section>
+  );
+};
+
+// ─── Gallery ───────────────────────────────────────────────────────────────
+const Gallery = ({ photos = [] }) => (
+  <section className="section" id="gallery">
+    <div className="head">
+      <h2>Around <em>Midway.</em></h2>
+    </div>
+    <div className="gallery-grid">
+      {photos.map(photo => (
+        <figure key={photo.url}>
+          <img src={photo.url} alt={photo.alt || 'Midway Gas & Grocery'} loading="lazy" />
+        </figure>
+      ))}
+    </div>
+  </section>
+);
+
 // ─── Find us ─────────────────────────────────────────────────────────────
-const Find = ({ phone = '', address = '', hours = [] }) => {
+const Find = ({ phone = '', address = '', hours = [], specialHours = [], fuel = null, photo = null }) => {
   const rows = normalizedHours(hours);
   const mapSrc = address ? mapEmbedHref(address) : '';
   return (
@@ -1793,9 +1963,16 @@ const Find = ({ phone = '', address = '', hours = [] }) => {
               <span className="t">{hourLabel(row)}</span>
             </div>
           ))}
+          {specialHours.length > 0 && <div className="eyebrow" style={{ margin: '24px 0 12px' }}>Holiday hours</div>}
+          {specialHours.map(row => (
+            <div className="h-row special" key={row.date}>
+              <span>{specialDateLabel(row.date)}{row.note ? ` · ${row.note}` : ''}</span>
+              <span className="t">{hourLabel(row)}</span>
+            </div>
+          ))}
           <div className="h-row">
-            <span>Unleaded &amp; diesel · pay at pump</span>
-            <span className="t" style={{ color: 'var(--oxide)' }}>24/7</span>
+            <span>{fuelPhrase(fuel)} · pay at pump</span>
+            <span className="t" style={{ color: 'var(--oxide)' }}>{fuel?.open24h === false ? 'Store hours' : '24/7'}</span>
           </div>
           <div style={{ marginTop: 32, display:'grid', gap: 10 }}>
             <div className="eyebrow">Contact</div>
@@ -1909,6 +2086,7 @@ const App = () => {
   const orderPay = async (payload) => api('/orders/pay', { method: 'POST', body: JSON.stringify(payload) });
 
   useReveal();
+  useHoursStructuredData(bootstrap);
 
   const jumpStay = () => document.getElementById('stay')?.scrollIntoView({ behavior:'smooth', block:'start' });
   const visibleSections = {
@@ -1917,11 +2095,21 @@ const App = () => {
     rvBooking: !!bootstrap.featureFlags?.rvBooking,
     events: !!(bootstrap.featureFlags?.events && (bootstrap.events || []).length),
     instagram: !!(bootstrap.featureFlags?.instagram && buildInstagramPosts(bootstrap.settings || {}).length),
+    gallery: (bootstrap.gallery || []).length > 0,
+    liveCam: !!bootstrap.liveCam?.url,
   };
   return (
     <>
+      {bootstrap.announcement && <Announcement announcement={bootstrap.announcement} />}
       <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} />
-      <Hero flags={bootstrap.featureFlags} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} heroImage={bootstrap.media?.hero || null} />
+      <Hero
+        flags={bootstrap.featureFlags}
+        hours={bootstrap.hours || []}
+        specialHours={bootstrap.specialHours || []}
+        heroImage={bootstrap.media?.hero || null}
+        copy={bootstrap.copy || {}}
+        fuel={bootstrap.fuel || null}
+      />
       <Ticker onJumpStay={jumpStay} sites={sites} bootstrap={bootstrap} />
       <Marquee />
       {visibleSections.products && <OrderAhead products={bootstrap.products || []} onCheckout={orderCheckout} onPay={orderPay} />}
@@ -1939,8 +2127,10 @@ const App = () => {
         />
       )}
       {visibleSections.events && <Events events={bootstrap.events || []} />}
+      {visibleSections.liveCam && <LiveCam cam={bootstrap.liveCam} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} />}
+      {visibleSections.gallery && <Gallery photos={bootstrap.gallery} />}
       {visibleSections.instagram && <Instagram settings={bootstrap.settings || {}} />}
-      <Find phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} />
+      <Find phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} fuel={bootstrap.fuel || null} />
       <Foot
         phone={bootstrap.settings?.phone}
         address={bootstrap.settings?.address}
@@ -1950,6 +2140,40 @@ const App = () => {
     </>
   );
 };
+
+// Keeps Google's structured data in step with the live hours (Google renders
+// JS when indexing), so search shows the same hours as the page.
+function useHoursStructuredData(bootstrap) {
+  useEffect(() => {
+    const to24 = label => {
+      const minutes = clockMinutes(label);
+      return minutes == null ? null : `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    };
+    const dayName = day => day.charAt(0).toUpperCase() + day.slice(1);
+    const weekly = normalizedHours(bootstrap.hours || [])
+      .filter(row => !row.closed && to24(row.open) && to24(row.close))
+      .map(row => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: `https://schema.org/${dayName(row.day)}`, opens: to24(row.open), closes: to24(row.close) }));
+    const special = (bootstrap.specialHours || []).map(row => (row.closed
+      ? { '@type': 'OpeningHoursSpecification', validFrom: row.date, validThrough: row.date, opens: '00:00', closes: '00:00' }
+      : { '@type': 'OpeningHoursSpecification', validFrom: row.date, validThrough: row.date, opens: to24(row.open), closes: to24(row.close) }));
+    if (!weekly.length) return undefined;
+    const fuelTypes = bootstrap.fuel?.types?.length ? bootstrap.fuel.types : ['unleaded', 'diesel'];
+    const data = {
+      '@context': 'https://schema.org',
+      '@type': 'GasStation',
+      '@id': 'https://www.midwayplain.com/#business',
+      openingHoursSpecification: [...weekly, ...special],
+      amenityFeature: fuelTypes.map(type => ({ '@type': 'LocationFeatureSpecification', name: `${FUEL_LABELS[type] || type} fuel`, value: true })),
+    };
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.dataset.midway = 'hours';
+    script.textContent = JSON.stringify(data);
+    document.querySelector('script[data-midway="hours"]')?.remove();
+    document.head.appendChild(script);
+    return () => script.remove();
+  }, [bootstrap.hours, bootstrap.specialHours, bootstrap.fuel]);
+}
 
 function getCustomerSessionId() {
   const key = 'midway_customer_session_id';

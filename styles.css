@@ -1773,3 +1773,48 @@ body::before {
 }
 .siteplan-hint-ic { font-size: 12px; color: var(--accent-blue); transform: rotate(45deg); display: inline-block; }
 @media (max-width: 600px) { .siteplan-hint { font-size: 8px; padding: 6px 10px; } }
+
+/* ─── Announcement banner ─────────────────────────────────────────────── */
+.announcement {
+  position: fixed; top: 0; left: var(--ribbon, 0); right: 0; z-index: 60; min-height: var(--announcement-h, 38px); box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px;
+  padding: 10px var(--pad, 24px);
+  font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; text-align: center;
+  background: var(--accent-blue, #3B82F6); color: #fff;
+}
+.announcement.tone-alert { background: var(--oxide, #E4483B); }
+.announcement.tone-celebrate { background: var(--accent-yellow, #E8B931); color: #161618; }
+.announcement a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Closed / outside hours: grey dot instead of the live green one. */
+.hero-status-open.is-closed i { background: #8a877d; box-shadow: none; animation: none; }
+
+/* Holiday rows in the hours table */
+.hours .h-row.special .t { color: var(--accent-yellow, #E8B931); }
+
+/* ─── Live cam ────────────────────────────────────────────────────────── */
+.live-cam {
+  position: relative; aspect-ratio: 16 / 9; width: 100%;
+  background: #0d0d0f; border: 1px solid var(--rule, #2a2a2e); overflow: hidden;
+}
+.live-cam iframe, .live-cam video, .live-cam img {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover;
+}
+.cam-offline {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 24px;
+  font-family: var(--mono); font-size: 13px; color: #a9a69c; text-align: center;
+}
+.cam-note { margin-top: 12px; font-family: var(--mono); font-size: 11px; color: #8a877d; }
+
+/* ─── Gallery ─────────────────────────────────────────────────────────── */
+.gallery-grid {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+.gallery-grid figure { margin: 0; aspect-ratio: 4 / 3; overflow: hidden; background: #0d0d0f; }
+.gallery-grid img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+.gallery-grid figure:hover img { transform: scale(1.03); }
+
+/* With a banner showing, everything fixed at the top moves down under it. */
+body.has-announcement .nav { top: var(--announcement-h, 38px); }
+body.has-announcement .hero { padding-top: var(--announcement-h, 38px); }
