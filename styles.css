@@ -2774,3 +2774,26 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
 .wiz .q .booking-agreement, .wiz .q .agreement-panel{ max-height:320px; overflow:auto; }
 .book-form.wiz .sp-manage{ display:none; }
 .book-form.wiz[data-view="manage"] .sp-manage{ display:block; }
+
+/* ===== Canvas updates, Dec 20 ===== */
+/* Phone hero: show the subheading under the headline */
+@media (max-width:600px){ .hero-redesign .hero-lede{ display:block; } }
+
+/* Booking panel is exactly as tall as the map; long steps scroll inside it */
+@media (min-width:861px){
+  .book-wrap{ align-items:start !important; }
+  .book-wrap .siteplan{ position:relative !important; top:auto !important; }
+  .book-wrap .book-form.wiz{ position:relative !important; top:auto !important; height:clamp(440px,48vw,720px) !important; min-height:0 !important; overflow-y:auto; overscroll-behavior:contain; display:flex !important; flex-direction:column; justify-content:flex-start !important; scrollbar-width:thin; }
+  .book-wrap .wiz .q{ gap:14px; }
+  .book-wrap .wiz .q h3{ font-size:clamp(24px,2.4vw,32px); }
+  .book-wrap .wiz .wiz-review div{ padding:10px 16px; }
+  .book-wrap .wiz .wiz-next, .book-wrap .wiz .wiz-done{ min-height:50px; }
+  .book-wrap .wiz .wiz-bar{ margin-bottom:16px; }
+  .book-wrap .book-form.wiz > .sp-idle, .book-wrap .book-form.wiz > .sp-info, .book-wrap .book-form.wiz > .sp-form, .book-wrap .book-form.wiz > .sp-manage{ margin-block:auto; width:100%; }
+}
+
+/* Today cards: everything centered, every screen size */
+.tc{ align-items:center !important; text-align:center !important; }
+.tc-l{ justify-content:center !important; gap:8px; width:100%; }
+.tc-v, .tc-s{ text-align:center !important; width:100%; }
+.tc-bar{ width:100% !important; }
