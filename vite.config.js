@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
+import trimPageCss from './scripts/vite-trim-page-css.js';
 
 export default defineConfig({
+  plugins: [trimPageCss()],
   build: {
     rollupOptions: {
       input: {
