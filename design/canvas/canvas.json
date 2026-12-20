@@ -35,6 +35,22 @@
       "w": 1280,
       "x": 2720,
       "y": 0
+    },
+    "Webcam.dc.html": {
+      "expand": "fill",
+      "h": 3000,
+      "title": "Webcam \u2014 PROPOSED /webcam (not live yet)",
+      "w": 1280,
+      "x": 4080,
+      "y": 0
+    },
+    "Lake-Wenatchee.dc.html": {
+      "expand": "fill",
+      "h": 2900,
+      "title": "Lake Wenatchee supplies \u2014 PROPOSED /lake-wenatchee (not live yet)",
+      "w": 1280,
+      "x": 5440,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -59,7 +75,9 @@
     "Home-Mobile.dc.html",
     "Home.dc.html",
     "RV-Park.dc.html",
-    "Tent-Camping.dc.html"
+    "Tent-Camping.dc.html",
+    "Webcam.dc.html",
+    "Lake-Wenatchee.dc.html"
   ],
   "pages": [],
   "title": "Midway website & admin UI"

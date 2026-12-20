@@ -9,6 +9,8 @@ export default defineConfig({
         manage: 'manage.html',
         rvPark: 'rv-park.html',
         tentCamping: 'tent-camping.html',
+        webcam: 'webcam.html',
+        lakeWenatchee: 'lake-wenatchee.html',
       },
     },
   },
