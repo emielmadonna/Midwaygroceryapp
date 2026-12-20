@@ -120,3 +120,65 @@ test('website writes need owner approval before they run', async () => {
   assert.equal(second.message.content, 'Done.');
   assert.equal((await store.listStoreHours()).find(row => row.day === 'wednesday').open, '8:00 AM');
 });
+
+import { publicSiteContent, liveCamEmbedUrl, createSiteContentStore } from '../src/lib/site-content.js';
+
+test('holiday hours are saved, sorted, and trigger the Google sync hook', async () => {
+  const { store } = setup();
+  const syncs = [];
+  const siteService = createSiteService({ store, siteContent: createSiteContentStore(), onHoursChanged: async () => { syncs.push(1); return { ok: true }; } });
+  const registry = createToolRegistry();
+  registerSiteTools(registry, { siteService });
+  const result = await registry.execute('set_special_hours', {
+    input: { entries: [{ date: '2026-12-25', closed: true, note: 'Christmas' }, { date: '2026-12-24', open: '8am', close: '3pm', note: 'Christmas Eve' }] },
+    actor: owner,
+    store,
+  });
+  assert.deepEqual(result.specialHours.map(row => row.date), ['2026-12-24', '2026-12-25']);
+  assert.equal(result.specialHours[0].close, '3:00 PM');
+  assert.deepEqual(result.google, { ok: true });
+  assert.equal(syncs.length, 1);
+  const removed = await siteService.setSpecialHours({ entries: [{ date: '2026-12-25', remove: true }], actor: owner });
+  assert.equal(removed.specialHours.length, 1);
+});
+
+test('photos from chat uploads go to a slot; removing restores the default', async () => {
+  const { store } = setup();
+  const pixel = Buffer.from('ffd8ffe000104a464946', 'hex');
+  const commandCenter = { readUploadContent: async () => ({ dataUrl: `data:image/jpeg;base64,${pixel.toString('base64')}`, fileName: 'snow.jpg' }) };
+  const siteService = createSiteService({ store, siteContent: createSiteContentStore(), commandCenter });
+  const set = await siteService.setPhoto({ slot: 'hero', uploadId: 'up_1', alt: 'Store in the snow', actor: owner });
+  assert.match(set.photo.url, /^data:image\/jpeg/);
+  assert.equal((await siteService.listPhotos()).slots.find(slot => slot.slot === 'hero').usingDefault, false);
+  await siteService.setPhoto({ slot: 'gallery', imageUrl: 'https://example.com/a.jpg', alt: 'A', actor: owner });
+  assert.equal((await siteService.listPhotos()).gallery.length, 1);
+  await siteService.removePhoto({ slot: 'hero', actor: owner });
+  assert.equal((await siteService.listPhotos()).slots.find(slot => slot.slot === 'hero').usingDefault, true);
+  await assert.rejects(siteService.setPhoto({ slot: 'hero', imageUrl: 'http://insecure.example/a.jpg' }), error => error.code === 'SITE_PHOTO_REQUIRED');
+});
+
+test('public view only shows live banners, near-term holidays and a configured cam', () => {
+  const now = new Date('2026-12-20T18:00:00Z');
+  const view = publicSiteContent({
+    announcement: { enabled: true, text: 'Closing early', endsAt: '2026-12-21T00:00:00Z' },
+    specialHours: [{ date: '2026-12-19', closed: true }, { date: '2026-12-25', closed: true }, { date: '2027-06-01', closed: true }],
+    liveCam: { enabled: true, provider: 'youtube', url: '' },
+    fuel: { types: ['unleaded', 'diesel', 'jetfuel'] },
+  }, { now });
+  assert.equal(view.announcement.text, 'Closing early');
+  assert.deepEqual(view.specialHours.map(row => row.date), ['2026-12-25']);
+  assert.equal(view.liveCam, null);
+  assert.deepEqual(view.fuel.types, ['unleaded', 'diesel']);
+  const expired = publicSiteContent({ announcement: { enabled: true, text: 'Old', endsAt: '2026-12-01T00:00:00Z' } }, { now });
+  assert.equal(expired.announcement, null);
+});
+
+test('live cam needs a link before it turns on; YouTube links become embeds', async () => {
+  const { store } = setup();
+  const siteService = createSiteService({ store, siteContent: createSiteContentStore() });
+  await assert.rejects(siteService.setLiveCam({ enabled: true, actor: owner }), error => error.code === 'SITE_LIVE_CAM_URL');
+  const on = await siteService.setLiveCam({ enabled: true, provider: 'youtube', url: 'https://www.youtube.com/watch?v=abc123', actor: owner });
+  assert.equal(on.liveCam.enabled, true);
+  assert.equal(liveCamEmbedUrl('youtube', 'https://youtu.be/abc123'), 'https://www.youtube.com/embed/abc123?autoplay=1&mute=1&playsinline=1');
+  assert.equal(liveCamEmbedUrl('youtube', 'https://www.youtube.com/live/xyz'), 'https://www.youtube.com/embed/xyz?autoplay=1&mute=1&playsinline=1');
+});
