@@ -2861,17 +2861,16 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #root > header.hero{ min-height:0 !important; height:calc(100svh - var(--today-h, 340px)); }
 }
 
-/* ---- Coffee menu: the "Menu" title is a drop-down that folds out one menu ---- */
+/* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
-#coffee .menu-head{ text-align:center; margin-bottom:0; display:flex; flex-direction:column; align-items:center; gap:10px; }
-.menu-trigger{ display:inline-flex; align-items:center; gap:18px; padding:6px 28px 10px; border:0; border-radius:999px; background:transparent; color:#e4483b; font:inherit; cursor:pointer; transition:background .3s, transform .3s cubic-bezier(.2,.8,.2,1); }
-.menu-trigger:hover{ background:rgba(228,72,59,.08); transform:translateY(-2px); }
+.menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid var(--rule-2, rgba(241,240,235,.14)); background:radial-gradient(120% 70% at 50% 0%, rgba(228,72,59,.10), transparent 60%), linear-gradient(180deg, rgba(241,240,235,.05), rgba(241,240,235,.015)); box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:hidden; transition:width .6s cubic-bezier(.2,.8,.2,1), box-shadow .4s, border-color .4s; }
+.menu-drop:hover{ border-color:rgba(228,72,59,.45); }
+.menu-trigger{ width:100%; display:flex; align-items:center; justify-content:center; gap:18px; padding:22px 28px 26px; border:0; background:transparent; color:#e4483b; font:inherit; cursor:pointer; }
 .menu-title{ color:#e4483b; margin:0; }
-.menu-trigger .menu-chevron{ width:22px; height:22px; border-right:4px solid currentColor; border-bottom:4px solid currentColor; transform:translateY(-6px) rotate(45deg); transition:transform .5s cubic-bezier(.2,.8,.2,1); }
-.menu-sub{ margin:0; font:400 12px/1.4 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--ink-2); }
-.menu-panel{ display:grid; grid-template-rows:0fr; width:min(100%, 920px); margin:0 auto; perspective:1400px; transition:grid-template-rows .6s cubic-bezier(.2,.8,.2,1), margin-top .6s; }
+.menu-trigger .menu-chevron{ width:20px; height:20px; border-right:4px solid currentColor; border-bottom:4px solid currentColor; transform:translateY(-6px) rotate(45deg); transition:transform .5s cubic-bezier(.2,.8,.2,1); }
+.menu-panel{ display:grid; grid-template-rows:0fr; visibility:hidden; perspective:1400px; transition:grid-template-rows .6s cubic-bezier(.2,.8,.2,1), visibility 0s .6s; }
 .menu-panel-inner{ overflow:hidden; min-height:0; }
-.menu-sheet{ text-align:left; padding:28px 32px 20px; border-radius:28px; border:1px solid var(--rule-2, rgba(241,240,235,.14)); background:radial-gradient(120% 80% at 50% 0%, rgba(228,72,59,.10), transparent 60%), linear-gradient(180deg, rgba(241,240,235,.05), rgba(241,240,235,.015)); box-shadow:0 24px 60px rgba(0,0,0,.35); display:grid; gap:26px; transform-origin:top center; transform:rotateX(-75deg); opacity:0; transition:transform .65s cubic-bezier(.2,.8,.2,1), opacity .4s ease; }
+.menu-sheet{ text-align:left; margin:0 28px; padding:22px 4px 22px; border-top:1px solid var(--rule-2, rgba(241,240,235,.14)); display:grid; gap:26px; transform-origin:top center; transform:rotateX(-75deg); opacity:0; transition:transform .65s cubic-bezier(.2,.8,.2,1), opacity .4s ease; }
 .menu-group-title{ font:400 11px/1 var(--mono); letter-spacing:.24em; text-transform:uppercase; color:#e4483b; margin:0 0 6px; text-align:center; }
 .menu-items{ list-style:none; margin:0; padding:0; display:grid; column-gap:40px; }
 @media (min-width:861px){ .menu-items--two{ grid-template-columns:1fr 1fr; } }
@@ -2881,18 +2880,19 @@ html.snap-home #root > footer { scroll-snap-align: end; }
 .menu-item-dots{ flex:1; border-bottom:1px dotted rgba(241,240,235,.25); transform:translateY(-4px); min-width:16px; }
 .menu-item-p{ font-family:var(--mono); font-size:13px; white-space:nowrap; color:var(--ink); }
 /* open: site (React .is-open) and canvas boards (checkbox) share these */
-.coffee-section.is-open .menu-panel, .menu-open-toggle:checked ~ .menu-panel{ grid-template-rows:1fr; margin-top:20px; }
-.coffee-section.is-open .menu-sheet, .menu-open-toggle:checked ~ .menu-panel .menu-sheet{ transform:none; opacity:1; }
-.coffee-section.is-open .menu-item, .menu-open-toggle:checked ~ .menu-panel .menu-item{ opacity:1; transform:none; transition-delay:calc(.15s + var(--i, 0) * 35ms); }
-.coffee-section.is-open .menu-chevron, .menu-open-toggle:checked ~ .menu-head .menu-chevron{ transform:translateY(6px) rotate(-135deg); }
+.coffee-section.is-open .menu-drop, .menu-open-toggle:checked ~ .menu-drop{ width:min(100%, 920px); }
+.coffee-section.is-open .menu-panel, .menu-open-toggle:checked ~ .menu-drop .menu-panel{ grid-template-rows:1fr; visibility:visible; transition:grid-template-rows .6s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+.coffee-section.is-open .menu-sheet, .menu-open-toggle:checked ~ .menu-drop .menu-sheet{ transform:none; opacity:1; }
+.coffee-section.is-open .menu-item, .menu-open-toggle:checked ~ .menu-drop .menu-item{ opacity:1; transform:none; transition-delay:calc(.15s + var(--i, 0) * 35ms); }
+.coffee-section.is-open .menu-chevron, .menu-open-toggle:checked ~ .menu-drop .menu-chevron{ transform:translateY(6px) rotate(-135deg); }
 .menu-open-toggle{ position:absolute; opacity:0; pointer-events:none; }
-.menu-sub .cta-close{ display:none; } .menu-open-toggle:checked ~ .menu-head .cta-close{ display:inline; } .menu-open-toggle:checked ~ .menu-head .cta-open{ display:none; }
 @media (max-width:600px){
-  .menu-trigger{ gap:12px; padding:4px 18px 8px; }
-  .menu-trigger .menu-chevron{ width:16px; height:16px; border-width:3px; }
-  .menu-sheet{ padding:22px 18px 14px; border-radius:22px; }
+  .menu-drop{ border-radius:22px; }
+  .menu-trigger{ gap:12px; padding:18px 18px 22px; }
+  .menu-trigger .menu-chevron{ width:15px; height:15px; border-width:3px; }
+  .menu-sheet{ margin:0 18px; padding:18px 0 14px; }
 }
-@media (prefers-reduced-motion: reduce){ .menu-panel, .menu-sheet, .menu-item, .menu-chevron{ transition:none !important; } }
+@media (prefers-reduced-motion: reduce){ .menu-drop, .menu-panel, .menu-sheet, .menu-item, .menu-chevron{ transition:none !important; } }
 
 /* ---- Live cam: tap for full screen ---- */
 .live-cam-btn{ display:block; padding:0; cursor:zoom-in; font:inherit; color:inherit; }
