@@ -1,0 +1,66 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Home-Mobile.dc.html": {
+      "expand": "fill",
+      "h": 5614,
+      "is_interactive": true,
+      "title": "Home — phone (390)",
+      "w": 390,
+      "x": -470,
+      "y": 0
+    },
+    "Home.dc.html": {
+      "expand": "fill",
+      "h": 5583,
+      "is_interactive": true,
+      "title": "Home — live layout",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "RV-Park.dc.html": {
+      "expand": "fill",
+      "h": 3171,
+      "title": "RV park — live layout",
+      "w": 1280,
+      "x": 1360,
+      "y": 0
+    },
+    "Tent-Camping.dc.html": {
+      "expand": "fill",
+      "h": 3148,
+      "title": "Tent camping — live layout",
+      "w": 1280,
+      "x": 2720,
+      "y": 0
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-20T05:38:20Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "t0": {
+      "kind": "title1",
+      "maxW": 5360,
+      "text": "midwayplain.com — the whole site as it is now",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Home-Mobile.dc.html",
+    "Home.dc.html",
+    "RV-Park.dc.html",
+    "Tent-Camping.dc.html"
+  ],
+  "pages": [],
+  "title": "Midway website & admin UI"
+}
