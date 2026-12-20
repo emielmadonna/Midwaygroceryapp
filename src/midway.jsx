@@ -2422,6 +2422,7 @@ const App = () => {
   const orderPay = async (payload) => api('/orders/pay', { method: 'POST', body: JSON.stringify(payload) });
 
   useReveal();
+  useSectionPager();
   useHoursStructuredData(bootstrap);
 
   const visibleSections = {
@@ -2438,8 +2439,10 @@ const App = () => {
       {bootstrap.announcement && <Announcement announcement={bootstrap.announcement} />}
       <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} openSites={sites.filter(s => !s.taken).length} totalSites={sites.length} />
       <Hero flags={bootstrap.featureFlags} heroImage={bootstrap.media?.hero || null} copy={bootstrap.copy || {}} />
-      <TodayCards sites={sites} bootstrap={bootstrap} />
-      <Marquee />
+      <div className="today-screen">
+        <TodayCards sites={sites} bootstrap={bootstrap} />
+        <Marquee />
+      </div>
       {visibleSections.products && <OrderAhead products={bootstrap.products || []} onCheckout={orderCheckout} onPay={orderPay} />}
       {visibleSections.coffee && <Coffee menu={bootstrap.coffeeMenu || COFFEE} />}
       {visibleSections.rvBooking && (
@@ -2469,6 +2472,80 @@ const App = () => {
       />
     </>
   );
+};
+
+// ─── Section-by-section scrolling ─────────────────────────────────────────
+// Each home section fills one screen and snaps into place (CSS: html.snap-home).
+// On desktop a small wheel or trackpad flick, or Arrow/Page keys and Space,
+// moves a whole section. A section taller than the screen scrolls normally
+// until its edge, then the next gesture moves on. The site map keeps its own
+// wheel zoom, and form fields keep their keys.
+const SCREEN_SELECTOR = '#root > header, #root > section, #root > .today-screen, #root > footer';
+const useSectionPager = () => {
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.add('snap-home');
+    let lastEvent = 0;
+    let lockedUntil = 0;
+    const screens = () => [...document.querySelectorAll(SCREEN_SELECTOR)].filter(el => el.offsetHeight > 0);
+    const blocked = () => document.body.style.overflow === 'hidden' || document.querySelector('.mmenu.open, .mmenu[aria-hidden="false"]');
+    // Returns true when it moved the page (so the caller cancels the native scroll).
+    const step = (dir) => {
+      const list = screens();
+      if (!list.length) return false;
+      const y = window.scrollY;
+      const vh = window.innerHeight;
+      const tops = list.map(el => el.getBoundingClientRect().top + y);
+      // The section that holds the middle of the screen.
+      let i = tops.findIndex((t, k) => y + vh / 2 >= t && (k === tops.length - 1 || y + vh / 2 < tops[k + 1]));
+      if (i < 0) i = 0;
+      const top = tops[i];
+      const bottom = top + list[i].offsetHeight;
+      if (dir > 0 && y + vh < bottom - 4) {
+        // Tall section: show its next part first.
+        if (y < top - 4) { window.scrollTo({ top, behavior: 'smooth' }); return true; }
+        return false;
+      }
+      if (dir < 0 && y > top + 4) return false;
+      const next = i + dir;
+      if (next < 0 || next >= list.length) return false;
+      const el = list[next];
+      const target = dir < 0 && el.offsetHeight > vh + 4 ? tops[next] + el.offsetHeight - vh : tops[next];
+      const max = html.scrollHeight - vh;
+      window.scrollTo({ top: Math.min(target, max), behavior: 'smooth' });
+      return true;
+    };
+    const onWheel = (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX) || blocked()) return;
+      if (e.target.closest?.('.siteplan, .book-form, textarea, select, [data-own-scroll]')) return;
+      const now = Date.now();
+      const sameGesture = now - lastEvent < 180;
+      lastEvent = now;
+      if (now < lockedUntil || sameGesture) {
+        // Swallow the rest of a flick (trackpad momentum) once we have paged.
+        if (now < lockedUntil) { e.preventDefault(); lockedUntil = Math.max(lockedUntil, now + 180); }
+        return;
+      }
+      if (step(e.deltaY > 0 ? 1 : -1)) { e.preventDefault(); lockedUntil = now + 750; }
+    };
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || blocked()) return;
+      const t = e.target;
+      if (t.closest?.('input, textarea, select, button, [contenteditable="true"], .siteplan, .book-form')) return;
+      const dir = ['ArrowDown', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey) ? 1
+        : ['ArrowUp', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey) ? -1 : 0;
+      if (!dir) return;
+      if (Date.now() < lockedUntil) { e.preventDefault(); return; }
+      if (step(dir)) { e.preventDefault(); lockedUntil = Date.now() + 600; }
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      html.classList.remove('snap-home');
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
 };
 
 // Keeps Google's structured data in step with the live hours (Google renders
