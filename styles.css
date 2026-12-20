@@ -2842,3 +2842,8 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home .book-wrap .book-form.wiz,
   html.snap-home .book-wrap .siteplan{ height:clamp(420px, calc(100svh - 410px), 614px) !important; aspect-ratio:auto; }
 }
+/* Desktop: every section fits one screen — tighter heading gap, live cam sized to the screen */
+@media (min-width:861px){
+  html.snap-home #root > section > .head{ margin-bottom:24px; }
+  html.snap-home #live .live-cam, html.snap-home #live .cam-meta{ width:100%; max-width:calc((100svh - 290px) * 16 / 9); margin-inline:auto; }
+}
