@@ -36,6 +36,7 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: 84px;        /* clear the fixed nav for anchor links */
   overflow-x: hidden;              /* lock out any horizontal scroll/drag */
+  overflow-x: clip;                /* same, without making a scroll container */
   max-width: 100%;
 }
 /* Reserve a left gutter for the accent ribbon so nothing sits under it */
@@ -55,6 +56,7 @@ body {
   letter-spacing: -0.003em;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
@@ -1865,14 +1867,14 @@ body.has-announcement .hero { padding-top: var(--announcement-h, 38px); }
 body{margin:0}
 :root { --bone: #1B1B1D; --bone-2: #26262A; --paper: #161618; --ink: #F1F0EB; --ink-2: #C9C7BD; --mute: #8C8A82; --rule: rgba(241,240,235,0.14); --rule-2: rgba(241,240,235,0.30); --oxide: #E4483B; --olive: #3B82F6; --accent-red: #E4483B; --accent-yellow: #EAB308; --accent-blue: #3B82F6; --ink-solid: #0F0F11; --accent-soft: rgba(228,72,59,0.14); --serif: 'Libre Caslon Display', 'Fraunces', 'Times New Roman', serif; --sans: 'Geist', 'Söhne', 'Helvetica Neue', sans-serif; --mono: 'JetBrains Mono', 'Menlo', monospace; --pad: clamp(20px, 4vw, 64px); --ribbon: 26px; }
 * { box-sizing: border-box; margin: 0px; padding: 0px; }
-html { scroll-behavior: smooth; scroll-padding-top: 84px; overflow-x: hidden; max-width: 100%; }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; overflow-x: hidden; overflow-x: clip; max-width: 100%; }
 body { padding-left: var(--ribbon); max-width: 100%; }
 .nav { left: var(--ribbon) !important; }
 @media (max-width: 600px) {
   :root { --ribbon: 18px; }
   .hero-redesign .hero-lede { display: none; }
 }
-body { background: var(--bone); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; letter-spacing: -0.003em; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+body { background: var(--bone); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; letter-spacing: -0.003em; -webkit-font-smoothing: antialiased; overflow-x: hidden; overflow-x: clip; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: transparent; border: 0px; cursor: pointer; }
 .serif { font-family: var(--serif); font-weight: 800 !important; font-stretch: 88%; letter-spacing: -0.015em; font-weight: 400; font-style: normal; letter-spacing: -0.022em; line-height: 0.92; }
@@ -2928,6 +2930,10 @@ html.snap-home #root > footer { scroll-snap-align: end; }
 }
 /* Long sections scroll freely; the rest still snap one screen at a time. */
 html.snap-home.snap-free{ scroll-snap-type:y proximity; }
+/* Touch screens: gentle snapping only. Strict snapping (and switching modes mid-swipe) is what held phones in place. */
+@media (pointer:coarse){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:y proximity; } }
+/* Mouse and trackpad: the section pager moves one screen per swipe; CSS snapping on top of it fights it. */
+@media (pointer:fine){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:none; } }
 
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
