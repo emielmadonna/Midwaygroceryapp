@@ -4,7 +4,7 @@
   "boards": {
     "Home-Mobile.dc.html": {
       "expand": "fill",
-      "h": 7577,
+      "h": 7481,
       "is_interactive": true,
       "title": "Home \u2014 phone (390)",
       "w": 390,
@@ -13,7 +13,7 @@
     },
     "Home.dc.html": {
       "expand": "fill",
-      "h": 6045,
+      "h": 6069,
       "is_interactive": true,
       "title": "Home \u2014 live layout",
       "w": 1280,
