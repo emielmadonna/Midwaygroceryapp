@@ -2930,8 +2930,9 @@ html.snap-home #root > footer { scroll-snap-align: end; }
 }
 /* Long sections scroll freely; the rest still snap one screen at a time. */
 html.snap-home.snap-free{ scroll-snap-type:y proximity; }
-/* Touch screens: gentle snapping only. Strict snapping (and switching modes mid-swipe) is what held phones in place. */
-@media (pointer:coarse){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:y proximity; } }
+/* Touch screens: no snapping. Each section is still one screen tall, but iPhone Safari pulls back to the
+   edge of any section taller than the screen (the Reserve map + booking panel), which felt like a lock. */
+@media (pointer:coarse){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:none; } }
 /* Mouse and trackpad: the section pager moves one screen per swipe; CSS snapping on top of it fights it. */
 @media (pointer:fine){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:none; } }
 

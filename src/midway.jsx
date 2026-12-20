@@ -2654,18 +2654,25 @@ const useSectionPager = () => {
     // snapping never fight the page move (that fight felt like getting stuck). A run that started
     // sideways (e.g. over the Instagram row) can still page once it turns vertical.
     let gesturePaged = false;
+    let lastAbs = 0;
     const onWheel = (e) => {
       const now = Date.now();
-      const sameGesture = now - lastEvent < 180;
+      const abs = Math.abs(e.deltaY);
+      // A trackpad keeps sending a fading tail after a swipe. A new swipe that starts inside that tail
+      // shows up as the deltas jumping back up: treat it as a new gesture instead of swallowing it.
+      const newSwipe = gesturePaged && now >= lockedUntil && abs > 6 && abs > lastAbs * 1.6;
+      const sameGesture = now - lastEvent < 180 && !newSwipe;
       lastEvent = now;
+      lastAbs = abs;
       if (!sameGesture) gesturePaged = false;
       if (e.ctrlKey || blocked()) return;
       if ((e.ctrlKey || e.metaKey) && e.target.closest?.('.siteplan')) return;
       if (innerCanScroll(e.target, e.deltaY)) return;
       if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) { if (gesturePaged) e.preventDefault(); return; }
+      // While a page move runs (a fixed 750ms, never extended: a steady trackpad stream used to keep
+      // extending it, which locked the page) and for the rest of that swipe, the page stays put.
       if (now < lockedUntil || gesturePaged) {
         e.preventDefault();
-        if (now < lockedUntil) lockedUntil = Math.max(lockedUntil, now + 180);
         return;
       }
       if (step(e.deltaY > 0 ? 1 : -1)) { e.preventDefault(); lockedUntil = now + 750; gesturePaged = true; }
