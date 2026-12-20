@@ -486,28 +486,50 @@ const Marquee = () => (
 );
 
 // ─── Coffee menu ─────────────────────────────────────────────────────────
+const lowestPrice = (items = []) => {
+  const prices = items.flatMap(it => String(it.p || '').match(/\$\s*\d+(?:\.\d+)?/g) || []).map(p => Number(p.replace(/[^\d.]/g, '')));
+  if (!prices.length) return '';
+  const min = Math.min(...prices);
+  return `from $${Number.isInteger(min) ? min : min.toFixed(2)}`;
+};
+
+// The menu starts collapsed: one card per category (count + starting price),
+// and "See the full menu" opens every item as a name / size / price row.
 const Coffee = ({ menu = COFFEE }) => {
+  const [open, setOpen] = useState(false);
   if (!menu || Object.keys(menu).length === 0) return null;
+  const cats = Object.entries(menu).filter(([, items]) => (items || []).length);
   return (
-  <section className="section reveal" id="coffee" style={{ background: 'var(--paper)' }}>
+  <section className={`section reveal coffee-section${open ? ' is-open' : ''}`} id="coffee" style={{ background: 'var(--paper)' }}>
     <div className="head">
       <h2>The bar &amp; <em>the kitchen.</em></h2>
       <p>Coffee, snacks, cold drinks, ice cream, and quick road food for people heading into Plain, Leavenworth, or a weekend stay.</p>
     </div>
-    <div className="coffee-grid">
-      {Object.entries(menu).map(([cat, items]) => (
-        <div className="coffee-cat" key={cat}>
-          <h3>{cat}</h3>
-          {items.map(it => (
-            <div className="item" key={it.n}>
-              <div className="n">{it.n}</div>
-              <div className="p">{it.p}</div>
-              {it.d && <div className="d">{it.d}</div>}
-            </div>
-          ))}
+    <div className="menu-cats" id="coffee-menu">
+      {cats.map(([cat, items]) => (
+        <div className={`menu-cat${items.length > 6 ? ' menu-cat--wide' : ''}`} key={cat}>
+          <div className="menu-cat-head">
+            <h3>{cat}</h3>
+            <span className="menu-cat-meta">{items.length} {items.length === 1 ? 'item' : 'items'}{lowestPrice(items) ? ` · ${lowestPrice(items)}` : ''}</span>
+          </div>
+          {open ? (
+            <ul className="menu-items">
+              {items.map(it => (
+                <li className="menu-item" key={it.n}>
+                  <span className="menu-item-n">{it.n}{it.d && <small>{it.d}</small>}</span>
+                  <span className="menu-item-p">{it.p}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="menu-cat-peek">{items.slice(0, 4).map(it => it.n).join(' · ')}{items.length > 4 ? ' · …' : ''}</p>
+          )}
         </div>
       ))}
     </div>
+    <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="coffee-menu" onClick={() => setOpen(v => !v)}>
+      {open ? 'Hide the menu ↑' : 'See the full menu ↓'}
+    </button>
   </section>
   );
 };
@@ -2213,11 +2235,46 @@ const SnapshotCam = ({ src, title }) => {
     const auto = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
     return () => { clearInterval(label); clearInterval(auto); };
   }, [src]);
+  // Full screen: an overlay that works on every phone (iOS can't full-screen an image),
+  // plus the browser's own full screen where it exists. Refreshes every 30s while open.
+  const [full, setFull] = useState(false);
+  const fullRef = useRef(null);
+  useEffect(() => {
+    if (!full) return undefined;
+    const node = fullRef.current;
+    node?.requestFullscreen?.().catch(() => {});
+    const onKey = (e) => { if (e.key === 'Escape') setFull(false); };
+    const onExit = () => { if (!document.fullscreenElement) setFull(false); };
+    const fast = setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onExit);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      clearInterval(fast);
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onExit);
+      document.body.style.overflow = '';
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    };
+  }, [full]);
   const mins = Math.round((Date.now() - frame.at) / 60000);
   const time = new Date(frame.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return (
     <>
-      <div className="live-cam"><img src={frame.url} alt={`${title} — latest camera photo`} /></div>
+      <button type="button" className="live-cam live-cam-btn" onClick={() => setFull(true)} aria-label="Show the camera full screen">
+        <img src={frame.url} alt={`${title} — latest camera photo`} />
+        <span className="cam-full-hint" aria-hidden="true">⤢ Full screen</span>
+      </button>
+      {full && (
+        <div className="cam-full" ref={fullRef} role="dialog" aria-modal="true" aria-label={`${title}, full screen`} onClick={() => setFull(false)}>
+          <img src={frame.url} alt={`${title} — latest camera photo`} />
+          <div className="cam-full-bar" onClick={e => e.stopPropagation()}>
+            <span>{mins < 1 ? `Webcam updated just now (${time})` : `Webcam updated ${mins} min ago (${time})`}</span>
+            <button type="button" onClick={refresh} disabled={busy}>{busy ? 'Refreshing…' : '↻ Refresh'}</button>
+            <button type="button" onClick={() => setFull(false)} aria-label="Close full screen">✕ Close</button>
+          </div>
+        </div>
+      )}
       <div className="cam-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
         <p className="cam-note" style={{ margin: 0 }}><span className="cam-updated" style={{ opacity: 0.75 }}>{mins < 1 ? `Webcam updated just now (${time})` : `Webcam updated ${mins} min ago (${time})`}</span></p>
         <button type="button" className="cam-refresh" disabled={busy} onClick={refresh} style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: '1px solid var(--rule-2)', background: 'transparent', color: 'var(--ink)', font: '600 13px/1 var(--sans)', cursor: 'pointer' }}>{busy ? 'Refreshing…' : '↻ Refresh camera'}</button>
