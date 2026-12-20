@@ -2495,25 +2495,28 @@ const useSectionPager = () => {
       if (!list.length) return false;
       const y = window.scrollY;
       const vh = window.innerHeight;
-      const tops = list.map(el => el.getBoundingClientRect().top + y);
-      // The section that holds the middle of the screen.
-      let i = tops.findIndex((t, k) => y + vh / 2 >= t && (k === tops.length - 1 || y + vh / 2 < tops[k + 1]));
-      if (i < 0) i = 0;
+      const max = html.scrollHeight - vh;
+      const tops = list.map(el => Math.round(el.getBoundingClientRect().top + y));
+      // The section whose top is at (or just above) the top of the screen.
+      let i = 0;
+      tops.forEach((t, k) => { if (t <= y + 2) i = k; });
       const top = tops[i];
       const bottom = top + list[i].offsetHeight;
-      if (dir > 0 && y + vh < bottom - 4) {
-        // Tall section: show its next part first.
-        if (y < top - 4) { window.scrollTo({ top, behavior: 'smooth' }); return true; }
-        return false;
+      const go = (target) => {
+        const to = Math.max(0, Math.min(Math.round(target), max));
+        if (Math.abs(to - y) < 2) return false;
+        window.scrollTo({ top: to, behavior: 'smooth' });
+        return true;
+      };
+      if (dir > 0) {
+        // A section taller than the screen: show the rest of it first.
+        if (y + vh < bottom - 2) return go(Math.min(y + vh * 0.85, bottom - vh));
+        return i + 1 < list.length ? go(tops[i + 1]) : false;
       }
-      if (dir < 0 && y > top + 4) return false;
-      const next = i + dir;
-      if (next < 0 || next >= list.length) return false;
-      const el = list[next];
-      const target = dir < 0 && el.offsetHeight > vh + 4 ? tops[next] + el.offsetHeight - vh : tops[next];
-      const max = html.scrollHeight - vh;
-      window.scrollTo({ top: Math.min(target, max), behavior: 'smooth' });
-      return true;
+      if (y > top + 2) return go(Math.max(y - vh * 0.85, top));
+      if (i === 0) return false;
+      const prev = list[i - 1];
+      return go(prev.offsetHeight > vh + 2 ? tops[i - 1] + prev.offsetHeight - vh : tops[i - 1]);
     };
     const onWheel = (e) => {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX) || blocked()) return;
