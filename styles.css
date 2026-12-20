@@ -2860,3 +2860,29 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #root > .today-screen{ min-height:0; padding-top:0; gap:0; scroll-snap-align:none; justify-content:flex-start; }
   html.snap-home #root > header.hero{ min-height:0 !important; height:calc(100svh - var(--today-h, 340px)); }
 }
+
+/* ---- Coffee menu: category cards, collapsed by default ---- */
+.menu-cats{ display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; }
+@media (min-width:861px){ .menu-cats{ grid-template-columns:2fr 1fr; } }
+.menu-cat{ border:1px solid var(--rule-2, rgba(241,240,235,.14)); border-radius:18px; padding:22px 24px; background:rgba(241,240,235,.03); display:flex; flex-direction:column; gap:14px; min-width:0; }
+.menu-cat-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.menu-cat-head h3{ font:600 20px/1.2 var(--sans); letter-spacing:-0.01em; margin:0; color:var(--ink); }
+.menu-cat-meta{ font-family:var(--mono); font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-2); }
+.menu-cat-peek{ margin:0; font-size:14px; line-height:1.55; color:var(--ink-2); }
+.menu-items{ list-style:none; margin:0; padding:0; display:grid; column-gap:32px; }
+@media (min-width:861px){ .menu-cat--wide .menu-items{ grid-template-columns:1fr 1fr; } }
+.menu-item{ display:flex; justify-content:space-between; align-items:baseline; gap:16px; padding:10px 0; border-bottom:1px solid var(--rule, rgba(241,240,235,.08)); }
+.menu-item-n{ font-weight:600; font-size:15px; color:var(--ink); display:flex; flex-direction:column; gap:2px; }
+.menu-item-n small{ font-weight:400; font-size:12px; color:var(--ink-2); }
+.menu-item-p{ font-family:var(--mono); font-size:13px; white-space:nowrap; color:var(--ink); }
+.menu-toggle{ align-self:center; margin-top:24px; min-height:48px; padding:0 24px; border-radius:999px; border:1px solid var(--rule-2, rgba(241,240,235,.2)); background:transparent; color:var(--ink); font:600 14px/1 var(--sans); cursor:pointer; }
+.menu-toggle:hover{ background:rgba(241,240,235,.06); }
+#coffee .head{ text-align:left; }
+
+/* ---- Live cam: tap for full screen ---- */
+.live-cam-btn{ display:block; padding:0; cursor:zoom-in; font:inherit; color:inherit; }
+.cam-full-hint{ position:absolute; right:12px; bottom:12px; padding:8px 12px; border-radius:999px; background:rgba(13,13,15,.72); color:#F1F0EB; font:600 12px/1 var(--sans); pointer-events:none; }
+.cam-full{ position:fixed; inset:0; z-index:9999; background:#000; display:flex; align-items:center; justify-content:center; cursor:zoom-out; }
+.cam-full img{ width:100%; height:100%; object-fit:contain; }
+.cam-full-bar{ position:absolute; left:50%; bottom:max(16px, env(safe-area-inset-bottom)); transform:translateX(-50%); display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center; padding:8px 10px 8px 16px; border-radius:999px; background:rgba(13,13,15,.8); color:#F1F0EB; font:500 13px/1 var(--sans); cursor:default; max-width:calc(100% - 24px); }
+.cam-full-bar button{ min-height:40px; padding:0 14px; border-radius:999px; border:1px solid rgba(241,240,235,.25); background:transparent; color:#F1F0EB; font:600 13px/1 var(--sans); cursor:pointer; }
