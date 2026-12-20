@@ -2854,3 +2854,4 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #find .find .map{ aspect-ratio:auto; height:clamp(360px, calc(100svh - 240px), 660px); }
   html.snap-home #find .find{ align-items:start; }
 }
+@media (min-width:861px){ html.snap-home #find .hours .h-row{ padding:9px 0; } }
