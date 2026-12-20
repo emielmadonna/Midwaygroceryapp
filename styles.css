@@ -2747,7 +2747,7 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
 
 /* ---- Instagram head: title left, profile right, like the other section heads ---- */
 @media (min-width:701px){
-  .instagram-head{ flex-direction:row !important; align-items:center !important; justify-content:space-between !important; text-align:left !important; gap:24px; }
+  .instagram-head{ flex-direction:row !important; align-items:center !important; justify-content:center !important; text-align:center !important; gap:24px; }
   .instagram-head h2, .ig-title, .ig-title h2{ text-align:left !important; margin-left:0 !important; margin-right:0 !important; }
   .ig-title p{ margin-left:0; }
   .ig-profile{ flex:none; }
