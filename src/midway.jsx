@@ -2577,18 +2577,25 @@ const useSectionPager = () => {
       const prev = list[i - 1];
       return go(prev.offsetHeight > vh + 2 ? tops[i - 1] + prev.offsetHeight - vh : tops[i - 1]);
     };
+    // One swipe = one page. A swipe is a run of wheel events less than 180ms apart (trackpad momentum
+    // included). Once it has paged, the rest of the run is swallowed so the browser's own scroll and
+    // snapping never fight the page move (that fight felt like getting stuck). A run that started
+    // sideways (e.g. over the Instagram row) can still page once it turns vertical.
+    let gesturePaged = false;
     const onWheel = (e) => {
-      if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX) || blocked()) return;
-      if (e.target.closest?.('.siteplan, .book-form, textarea, select, [data-own-scroll]')) return;
       const now = Date.now();
       const sameGesture = now - lastEvent < 180;
       lastEvent = now;
-      if (now < lockedUntil || sameGesture) {
-        // Swallow the rest of a flick (trackpad momentum) once we have paged.
-        if (now < lockedUntil) { e.preventDefault(); lockedUntil = Math.max(lockedUntil, now + 180); }
+      if (!sameGesture) gesturePaged = false;
+      if (e.ctrlKey || blocked()) return;
+      if (e.target.closest?.('.siteplan, .book-form, textarea, select, [data-own-scroll]')) return;
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) { if (gesturePaged) e.preventDefault(); return; }
+      if (now < lockedUntil || gesturePaged) {
+        e.preventDefault();
+        if (now < lockedUntil) lockedUntil = Math.max(lockedUntil, now + 180);
         return;
       }
-      if (step(e.deltaY > 0 ? 1 : -1)) { e.preventDefault(); lockedUntil = now + 750; }
+      if (step(e.deltaY > 0 ? 1 : -1)) { e.preventDefault(); lockedUntil = now + 750; gesturePaged = true; }
     };
     const onKey = (e) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || blocked()) return;

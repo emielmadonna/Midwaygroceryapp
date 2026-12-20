@@ -825,6 +825,8 @@ a.tc:hover{ transform:translateY(-2px); background:linear-gradient(180deg,rgba(2
 /* ---- Instagram posts: horizontal swipe row ---- */
 .instagram-gallery{ display:grid !important; grid-auto-flow:column; grid-template-columns:none !important; grid-auto-columns:clamp(220px,24vw,300px); gap:14px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory; scroll-padding-left:var(--pad); padding:4px var(--pad) 14px; margin-left:calc(-1 * var(--pad)) !important; margin-right:calc(-1 * var(--pad)) !important; max-width:none !important; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
 .instagram-gallery::-webkit-scrollbar{ display:none; }
+/* sideways only: never a vertical scroller, so a vertical swipe over the row always moves the page */
+.instagram-gallery{ overflow-y:hidden !important; overscroll-behavior-y:auto; touch-action:pan-x pan-y; }
 .instagram-gallery .instagram-card{ scroll-snap-align:start; aspect-ratio:4/5; width:auto !important; }
 .ig-scroll-wrap{ position:relative; }
 .ig-arrows{ display:flex; justify-content:center; gap:10px; margin-top:6px; }
