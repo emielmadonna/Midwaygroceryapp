@@ -493,8 +493,8 @@ const lowestPrice = (items = []) => {
   return `from $${Number.isInteger(min) ? min : min.toFixed(2)}`;
 };
 
-// The menu starts closed: the "Menu" title is a drop-down. Tapping it folds
-// out a single menu with every item as name … price, size underneath.
+// The menu starts closed: one card whose "Menu" title is the drop-down. Tapping
+// it widens the card and folds out a single menu with every item as name … price, size underneath.
 const Coffee = ({ menu = COFFEE }) => {
   const [open, setOpen] = useState(false);
   if (!menu || Object.keys(menu).length === 0) return null;
@@ -502,30 +502,29 @@ const Coffee = ({ menu = COFFEE }) => {
   let n = 0;
   return (
   <section className={`section reveal coffee-section${open ? ' is-open' : ''}`} id="coffee" style={{ background: 'var(--paper)' }}>
-    <div className="head menu-head">
+    <div className="menu-drop">
       <button type="button" className="menu-trigger" aria-expanded={open} aria-controls="coffee-menu" onClick={() => setOpen(v => !v)}>
         <h2 className="menu-title">Menu</h2>
         <i className="menu-chevron" aria-hidden="true" />
       </button>
-      <p className="menu-sub">{cats.map(([cat]) => cat).join(' · ')} — tap to {open ? 'close' : 'open'}</p>
-    </div>
-    <div className="menu-panel" id="coffee-menu" aria-hidden={!open}>
-      <div className="menu-panel-inner">
-        <div className="menu-sheet">
-          {cats.map(([cat, items]) => (
-            <div className="menu-group" key={cat}>
-              <h3 className="menu-group-title">{cat}</h3>
-              <ul className={`menu-items${items.length > 6 ? ' menu-items--two' : ''}`}>
-                {items.map(it => (
-                  <li className="menu-item" key={it.n} style={{ '--i': n++ }}>
-                    <span className="menu-item-n">{it.n}{it.d && <small>{it.d}</small>}</span>
-                    <span className="menu-item-dots" aria-hidden="true" />
-                    <span className="menu-item-p">{it.p}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+      <div className="menu-panel" id="coffee-menu" aria-hidden={!open}>
+        <div className="menu-panel-inner">
+          <div className="menu-sheet">
+            {cats.map(([cat, items]) => (
+              <div className="menu-group" key={cat}>
+                <h3 className="menu-group-title">{cat}</h3>
+                <ul className={`menu-items${items.length > 6 ? ' menu-items--two' : ''}`}>
+                  {items.map(it => (
+                    <li className="menu-item" key={it.n} style={{ '--i': n++ }}>
+                      <span className="menu-item-n">{it.n}{it.d && <small>{it.d}</small>}</span>
+                      <span className="menu-item-dots" aria-hidden="true" />
+                      <span className="menu-item-p">{it.p}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
