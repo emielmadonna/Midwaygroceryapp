@@ -2823,3 +2823,22 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
 .wiz .q-pay .pay-error{ color:var(--oxide); }
 .wiz .q-pay .pay-secure{ display:flex; align-items:center; justify-content:center; gap:8px; font-size:13px; }
 .wiz .q-pay .pay-secure svg{ width:16px; height:16px; }
+
+/* ---- Home: one section per screen, snapping section to section ---- */
+html.snap-home { scroll-snap-type: y mandatory; scroll-padding-top: 0; }
+html.snap-home #root > header,
+html.snap-home #root > section,
+html.snap-home #root > .today-screen { scroll-snap-align: start; scroll-margin-top: 0; min-height: 100vh; min-height: 100svh; }
+html.snap-home #root > section,
+html.snap-home #root > .today-screen { display: flex; flex-direction: column; justify-content: center; box-sizing: border-box; }
+html.snap-home #root > section { padding-top: max(96px, 11vh); padding-bottom: clamp(32px, 5vh, 64px); }
+html.snap-home #root > .today-screen { padding-top: 82px; gap: clamp(24px, 4vh, 48px); }
+html.snap-home #root > .today-screen > .today-cards { margin-top: 0; }
+html.snap-home #root > footer { scroll-snap-align: end; }
+@media (prefers-reduced-motion: reduce) { html.snap-home { scroll-behavior: auto; } }
+/* Desktop: the booking map and panel shrink so the whole section fits one screen */
+@media (min-width:861px){
+  html.snap-home .booking-section .head{ margin-bottom:24px; }
+  html.snap-home .book-wrap .book-form.wiz,
+  html.snap-home .book-wrap .siteplan{ height:clamp(420px, calc(100svh - 410px), 614px) !important; aspect-ratio:auto; }
+}
