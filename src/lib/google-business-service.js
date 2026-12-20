@@ -1,10 +1,13 @@
 // Two-way store-hours sync with Google Business Profile (what Google Maps and
 // Search show), plus fuel-type attributes.
 //
-// Sync rule (three-way merge against the last synced snapshot):
+// Sync rule (three-way merge against the last synced snapshot), applied to the
+// weekly hours and to upcoming holiday/special hours:
 //   only the website changed  -> push to Google
 //   only Google changed       -> pull into the website
 //   both changed              -> the website wins (pushed) and the conflict is logged
+// The cron runs it every few hours; public page loads also trigger it when the
+// last check is older than SYNC_STALE_MS, so edits made in Google show up fast.
 // The refresh token is stored encrypted; access tokens live only in memory.
 
 import crypto from 'node:crypto';
@@ -17,12 +20,27 @@ import {
   fromGoogleRegularHours,
   fromGoogleSpecialHours,
   hoursEqual,
+  parseClockTime,
   refreshGoogleAccessToken,
 } from './google-business-api.js';
 import { decryptProviderSecret, encryptProviderSecret, normalizeProviderConnection } from './provider-connections.js';
-import { dateInTimezone } from './site-content.js';
+import { dateInTimezone, normalizeSpecialHours } from './site-content.js';
 
 const PROVIDER_KEY = 'google_business';
+const SYNC_STALE_MS = 10 * 60 * 1000;
+
+function clockKey(value) {
+  try { return String(parseClockTime(value)); } catch { return String(value); }
+}
+
+// Upcoming special hours as one comparable string.
+export function specialHoursKey(rows = [], today = '') {
+  return (rows || [])
+    .filter(row => row?.date && row.date >= today)
+    .map(row => (row.closed || !row.open || !row.close ? `${row.date}:closed` : `${row.date}:${clockKey(row.open)}-${clockKey(row.close)}`))
+    .sort()
+    .join('|');
+}
 
 export function googleBusinessConfigFromEnv(env = {}) {
   const clientId = String(env.GOOGLE_BUSINESS_CLIENT_ID || env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
@@ -45,6 +63,8 @@ export function createGoogleBusinessService({
 } = {}) {
   if (!store) throw new Error('Google Business service requires a store.');
   let accessTokenCache = null;
+  let inflight = null;
+  const today = () => dateInTimezone(now(), timezone);
 
   const platform = () => googleBusinessConfigFromEnv(env);
 
@@ -117,6 +137,7 @@ export function createGoogleBusinessService({
       publicConfig: {
         lastSync: { at: now().toISOString(), direction: result.direction, ok: result.ok !== false, detail: result.detail || result.error || null },
         ...(result.snapshot ? { syncedHours: result.snapshot } : {}),
+        ...(typeof result.specialSnapshot === 'string' ? { syncedSpecialHours: result.specialSnapshot } : {}),
       },
     });
     return result;
@@ -197,10 +218,11 @@ export function createGoogleBusinessService({
 
     async readGoogleHours() {
       const location = await (await client()).getLocation(await locationName());
+      const today = dateInTimezone(now(), timezone);
       return {
         title: location.title,
         hours: fromGoogleRegularHours(location.regularHours),
-        specialHours: fromGoogleSpecialHours(location.specialHours),
+        specialHours: fromGoogleSpecialHours(location.specialHours).filter(row => row.date >= today),
       };
     },
 
@@ -208,7 +230,7 @@ export function createGoogleBusinessService({
       try {
         const ours = await ourHours();
         await (await client()).updateHours(await locationName(), { hours: ours.hours, specialHours: ours.specialHours });
-        return recordSync({ ok: true, direction: 'push', detail: 'Google now shows the website hours.', snapshot: ours.hours });
+        return recordSync({ ok: true, direction: 'push', detail: 'Google now shows the website hours.', snapshot: ours.hours, specialSnapshot: specialHoursKey(ours.specialHours, today()) });
       } catch (error) {
         return recordSync({ ok: false, direction: 'push', error: error.message, code: error.code });
       }
@@ -218,7 +240,20 @@ export function createGoogleBusinessService({
       try {
         const google = await service.readGoogleHours();
         await store.updateStoreHours(google.hours);
-        return recordSync({ ok: true, direction: 'pull', detail: 'The website now shows the Google hours.', snapshot: google.hours });
+        if (siteContent) {
+          const day = today();
+          await siteContent.update(draft => {
+            // Keep past rows and notes for dates Google still lists; take Google's upcoming dates.
+            const notes = new Map((draft.specialHours || []).map(row => [row.date, row.note]));
+            const past = (draft.specialHours || []).filter(row => row.date < day);
+            draft.specialHours = normalizeSpecialHours([
+              ...past,
+              ...google.specialHours.map(row => ({ ...row, ...(notes.get(row.date) ? { note: notes.get(row.date) } : {}) })),
+            ]);
+            return draft;
+          }, { email: 'google-sync' });
+        }
+        return recordSync({ ok: true, direction: 'pull', detail: 'The website now shows the Google hours.', snapshot: google.hours, specialSnapshot: specialHoursKey(google.specialHours, today()) });
       } catch (error) {
         return recordSync({ ok: false, direction: 'pull', error: error.message, code: error.code });
       }
@@ -232,12 +267,21 @@ export function createGoogleBusinessService({
       }
       try {
         const [ours, google] = await Promise.all([ourHours(), service.readGoogleHours()]);
-        if (hoursEqual(ours.hours, google.hours)) {
-          return recordSync({ ok: true, direction: 'check', detail: 'Google and the website match.', snapshot: ours.hours });
+        const day = today();
+        const oursSpecial = specialHoursKey(ours.specialHours, day);
+        const googleSpecial = specialHoursKey(google.specialHours, day);
+        if (hoursEqual(ours.hours, google.hours) && oursSpecial === googleSpecial) {
+          return recordSync({ ok: true, direction: 'check', detail: 'Google and the website match.', snapshot: ours.hours, specialSnapshot: oursSpecial });
         }
         const snapshot = connection.publicConfig?.syncedHours;
-        const oursChanged = !snapshot || !hoursEqual(ours.hours, snapshot);
-        const googleChanged = snapshot ? !hoursEqual(google.hours, snapshot) : false;
+        // Drop dates that have passed from the stored key so they never count as a change.
+        const specialSnapshot = typeof connection.publicConfig?.syncedSpecialHours === 'string'
+          ? connection.publicConfig.syncedSpecialHours.split('|').filter(item => item && item.slice(0, 10) >= day).join('|')
+          : null;
+        const oursChanged = !snapshot || !hoursEqual(ours.hours, snapshot) || (specialSnapshot !== null && oursSpecial !== specialSnapshot);
+        const googleChanged = snapshot
+          ? !hoursEqual(google.hours, snapshot) || (specialSnapshot !== null && googleSpecial !== specialSnapshot)
+          : false;
         if (googleChanged && !oursChanged) return service.pullHours();
         const result = await service.pushHours();
         if (googleChanged && oursChanged) result.conflict = 'Both changed since the last sync; kept the website hours and updated Google.';
@@ -245,6 +289,19 @@ export function createGoogleBusinessService({
       } catch (error) {
         return recordSync({ ok: false, direction: 'check', error: error.message, code: error.code });
       }
+    },
+
+    // Public page loads call this: runs sync() at most once per SYNC_STALE_MS,
+    // and never makes the visitor wait longer than waitMs.
+    async syncIfStale({ waitMs = 2500 } = {}) {
+      const connection = await readConnection().catch(() => null);
+      if (!connection?.encryptedCredentials?.refreshTokenCiphertext || !connection.externalLocationId) return null;
+      const last = connection.lastSyncAt ? new Date(connection.lastSyncAt).getTime() : 0;
+      if (now().getTime() - last < SYNC_STALE_MS) return null;
+      if (!inflight) {
+        inflight = service.sync().finally(() => { inflight = null; });
+      }
+      return Promise.race([inflight.catch(() => null), new Promise(resolve => setTimeout(() => resolve(null), waitMs))]);
     },
 
     // After an edit on the website/chat: push right away when connected.

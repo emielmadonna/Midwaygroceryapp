@@ -436,6 +436,9 @@ export function createApiRouter({
         }
       }
 
+      // Pick up hours edited in Google Maps (throttled; waits at most ~2.5s).
+      await googleBusiness.syncIfStale?.().catch(error => console.warn('[GoogleBusiness] Sync on load failed:', error.message));
+
       const bootstrap = await resolvedStore.publicBootstrap({
         startDate: req.query.startDate,
         endDate: req.query.endDate,
