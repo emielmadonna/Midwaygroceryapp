@@ -1097,7 +1097,7 @@ const SitePlan = ({ sel, setSel, sites }) => {
         <button type="button" aria-label="Show whole map" onClick={() => setView(1, 0, 0)}>⤢</button>
       </div>
       <div className="siteplan-hint" aria-hidden="true">
-        <span className="siteplan-hint-ic">⤢</span> Scroll to zoom · drag to pan
+        <span className="siteplan-hint-ic">⤢</span> <span className="hint-mouse">Scroll to zoom · drag to pan</span><span className="hint-touch">Pinch to zoom · drag sideways to pan</span>
       </div>
     </div>
   );
@@ -2607,10 +2607,30 @@ const useSectionPager = () => {
       if (Date.now() < lockedUntil) { e.preventDefault(); return; }
       if (step(dir)) { e.preventDefault(); lockedUntil = Date.now() + 600; }
     };
+    // Strict snapping only while the section on screen fits it. Inside a taller one (the booking map
+    // and form, the open menu) snapping relaxes, so the page scrolls freely instead of locking.
+    let freeRaf = 0;
+    const checkFree = () => {
+      freeRaf = 0;
+      const vh = window.innerHeight;
+      const mid = window.scrollY + vh / 2;
+      const cur = screens().find(el => { const t = el.getBoundingClientRect().top + window.scrollY; return t <= mid && t + el.offsetHeight > mid; });
+      html.classList.toggle('snap-free', !!cur && cur.offsetHeight > vh + 4);
+    };
+    const queueFree = () => { if (!freeRaf) freeRaf = requestAnimationFrame(checkFree); };
+    const grow = 'ResizeObserver' in window ? new ResizeObserver(queueFree) : null;
+    grow?.observe(document.getElementById('root') || document.body);
+    checkFree();
+    window.addEventListener('scroll', queueFree, { passive: true });
+    window.addEventListener('resize', queueFree);
     window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKey);
     return () => {
-      html.classList.remove('snap-home');
+      grow?.disconnect();
+      if (freeRaf) cancelAnimationFrame(freeRaf);
+      window.removeEventListener('scroll', queueFree);
+      window.removeEventListener('resize', queueFree);
+      html.classList.remove('snap-home', 'snap-free');
       resize?.disconnect();
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);

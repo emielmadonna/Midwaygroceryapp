@@ -2903,6 +2903,25 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #root > .today-screen > .marquee{ margin-top:0; }
 }
 
+/* ---- Book: the map never traps a phone swipe; copy sits under the map on phones ---- */
+.siteplan-hint .hint-touch{ display:none; }
+@media (pointer:coarse){
+  .siteplan{ touch-action:pan-y; }  /* one finger up/down scrolls the page; sideways pans; pinch zooms */
+  .siteplan-hint .hint-mouse{ display:none; }
+  .siteplan-hint .hint-touch{ display:inline; }
+}
+@media (max-width:860px){
+  /* The heading block dissolves so its pieces can be ordered: title, map + panel, then the copy. */
+  .booking-section{ display:flex; flex-direction:column; }
+  .booking-section > .head{ display:contents !important; }
+  .booking-section > .head h2{ order:1; max-width:none; margin:0 auto 20px; text-align:center; font-weight:800; line-height:.96; }
+  .booking-section > .book-wrap{ order:2; }
+  .booking-section > .head p{ order:3; margin:28px auto 0; max-width:52ch; text-align:center; font-size:16px; line-height:1.55; color:var(--ink-2); }
+  .booking-section > .head p + p{ margin-top:12px !important; font-size:15px; }
+}
+/* Long sections scroll freely; the rest still snap one screen at a time. */
+html.snap-home.snap-free{ scroll-snap-type:y proximity; }
+
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
 .menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid transparent; background:transparent; box-shadow:none; overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), background .5s, border-color .5s, box-shadow .5s; }
