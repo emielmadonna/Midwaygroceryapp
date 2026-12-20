@@ -136,3 +136,12 @@ test('public bootstrap can populate Instagram from the Graph API feed', async ()
   ]);
   assert.equal(JSON.stringify(bootstrap).includes('secret-token'), false);
 });
+
+test('FEATURE_FLAG_ env names map double underscores to dots', async () => {
+  const { createFeatureFlagEvaluator } = await import('../src/lib/feature-flags.js');
+  const flags = createFeatureFlagEvaluator({
+    env: { FEATURE_FLAG_INVENTORY__CACHE: 'true', FEATURE_FLAG_BOOKING__ADMIN_PROPERTY_MAP: 'on' },
+  });
+  assert.equal(flags.isEnabled('inventory.cache'), true);
+  assert.equal(flags.isEnabled('booking.admin_property_map'), true);
+});

@@ -343,7 +343,13 @@ export function createMidwayHarness({
       return mergeHoursWithDefaults(source);
     },
     async updateStoreHours(rows = []) {
-      const normalized = normalizeHoursInput(rows);
+      const changes = normalizeHoursInput(rows);
+      // Merge onto the current week so a partial update never drops the other
+      // days back to the defaults.
+      const persisted = await safeLoadStoreHours();
+      const current = mergeHoursWithDefaults(persisted.length ? persisted : state.hours);
+      const changedDays = new Map(changes.map(row => [row.day, row]));
+      const normalized = current.map(row => changedDays.get(row.day) || row);
       if (resolvedSupabase) {
         await upsertStoreHours(resolvedSupabase, normalized);
       }

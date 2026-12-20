@@ -3,7 +3,7 @@ import OpenAI from 'openai';
 const DEFAULT_MODEL = 'gpt-5.6-terra';
 const DEFAULT_REASONING_EFFORT = 'low';
 
-export function createOpenAiProvider({ env = process.env, model = null, reasoningEffort = null, client = null } = {}) {
+export function createOpenAiProvider({ env = process.env, model = null, reasoningEffort = null, client = null, fetchImpl = null } = {}) {
   const apiKey = env?.OPENAI_API_KEY || env?.OPENAI_KEY || '';
   if (!client && (!apiKey || isPlaceholderApiKey(apiKey))) {
     return createDisabledProvider('The Midway assistant is not connected yet. Add a valid OpenAI API key to enable chat and file analysis.');
@@ -11,6 +11,7 @@ export function createOpenAiProvider({ env = process.env, model = null, reasonin
   const apiClient = client || new OpenAI({
     apiKey,
     ...(env?.OPENAI_BASE_URL ? { baseURL: env.OPENAI_BASE_URL } : {}),
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
   const resolvedModel = model || env?.OPENAI_MODEL || DEFAULT_MODEL;
   const resolvedReasoningEffort = normalizeReasoningEffort(reasoningEffort || env?.OPENAI_REASONING_EFFORT);
@@ -19,6 +20,23 @@ export function createOpenAiProvider({ env = process.env, model = null, reasonin
     name: 'openai',
     defaultModel: resolvedModel,
     reasoningEffort: resolvedReasoningEffort,
+    // A real, tiny request carrying the full tool list — the same shape as a
+    // chat turn — so "connected" means the assistant can actually answer.
+    async checkChat({ tools = [] } = {}) {
+      const response = await apiClient.responses.create({
+        model: resolvedModel,
+        instructions: 'Connection check. Reply with the single word OK. Do not call any tools.',
+        input: [{ role: 'user', content: 'Connection check' }],
+        tools: tools.length ? tools.map(toResponsesTool) : undefined,
+        tool_choice: tools.length ? 'none' : undefined,
+        ...(isReasoningModel(resolvedModel)
+          ? { reasoning: { effort: reasoningEffortForModel(resolvedModel, 'low') } }
+          : { temperature: 0 }),
+        max_output_tokens: 400,
+        store: false,
+      });
+      return { ok: true, model: response.model || resolvedModel, toolCount: tools.length };
+    },
     async runTurn({ messages, tools = [], model: overrideModel = resolvedModel, temperature, reasoningEffort: overrideReasoningEffort = resolvedReasoningEffort, onEvent } = {}) {
       if (env?.OPENAI_API_MODE !== 'chat_completions') {
         const stream = await apiClient.responses.create({
@@ -27,8 +45,13 @@ export function createOpenAiProvider({ env = process.env, model = null, reasonin
           input: toResponsesInput(messages),
           tools: tools.length ? tools.map(toResponsesTool) : undefined,
           tool_choice: tools.length ? 'auto' : undefined,
-          ...(isGpt56Model(overrideModel)
-            ? { reasoning: { effort: normalizeReasoningEffort(overrideReasoningEffort) } }
+          ...(isReasoningModel(overrideModel)
+            ? {
+              reasoning: { effort: reasoningEffortForModel(overrideModel, overrideReasoningEffort) },
+              // store:false means OpenAI keeps no state between calls; ask for the
+              // encrypted reasoning so it can be replayed across tool iterations.
+              include: ['reasoning.encrypted_content'],
+            }
             : { temperature: temperature ?? 0.2 }),
           store: false,
           stream: true,
@@ -56,8 +79,8 @@ export function createOpenAiProvider({ env = process.env, model = null, reasonin
         messages: toOpenAiMessages(messages),
         tools: tools.length ? tools.map(toOpenAiTool) : undefined,
         tool_choice: tools.length ? 'auto' : undefined,
-        ...(isGpt56Model(overrideModel)
-          ? { reasoning_effort: tools.length ? 'none' : normalizeReasoningEffort(overrideReasoningEffort) }
+        ...(isReasoningModel(overrideModel)
+          ? { reasoning_effort: tools.length && isGpt56Model(overrideModel) ? 'none' : reasoningEffortForModel(overrideModel, overrideReasoningEffort) }
           : { temperature: temperature ?? 0.2 }),
         stream: true,
       });
@@ -108,6 +131,23 @@ function isGpt56Model(model) {
   return /^gpt-5\.6(?:-|$)/i.test(String(model || ''));
 }
 
+// Reasoning models reject `temperature` and need `reasoning.effort` instead.
+// Covers gpt-5 family (not the non-reasoning *-chat variants) and o-series.
+export function isReasoningModel(model) {
+  const name = String(model || '').toLowerCase();
+  if (/^gpt-5(?:[.-]|$)/.test(name)) return !/-chat(?:-|$)/.test(name);
+  return /^o\d/.test(name);
+}
+
+// Only the newest models accept the extended effort levels.
+function reasoningEffortForModel(model, value) {
+  const effort = normalizeReasoningEffort(value);
+  if (isGpt56Model(model)) return effort;
+  if (effort === 'none') return 'low';
+  if (effort === 'xhigh' || effort === 'max') return 'high';
+  return effort;
+}
+
 function normalizeReasoningEffort(value) {
   const normalized = String(value || DEFAULT_REASONING_EFFORT).trim().toLowerCase();
   return ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(normalized)
@@ -129,9 +169,14 @@ function normalizeResponsesTurn(response, streamedText = '') {
     .filter(item => item.type === 'output_text')
     .map(item => item.text || '')
     .join('\n') || streamedText;
+  // Keep reasoning items so the next request in the same turn can replay them
+  // (required for coherent multi-step tool use with store:false).
+  const reasoningItems = (response.output ?? [])
+    .filter(item => item.type === 'reasoning' && item.encrypted_content)
+    .map(item => ({ type: 'reasoning', id: item.id, encrypted_content: item.encrypted_content, summary: item.summary ?? [] }));
   return {
     finishReason: toolCalls.length ? 'tool_calls' : (response.status || 'stop'),
-    message: { role: 'assistant', content, toolCalls },
+    message: { role: 'assistant', content, toolCalls, ...(reasoningItems.length ? { reasoningItems } : {}) },
     toolCalls,
     usage: response.usage,
   };
@@ -184,6 +229,7 @@ export function toResponsesInput(messages = []) {
       continue;
     }
     if (message.role === 'assistant' && Array.isArray(message.toolCalls) && message.toolCalls.length) {
+      for (const item of message.reasoningItems ?? []) input.push(item);
       if (message.content) input.push({ role: 'assistant', content: message.content });
       for (const call of message.toolCalls) {
         input.push({
@@ -242,12 +288,16 @@ function toResponseContentPart(part = {}) {
   return null;
 }
 
-function toResponsesTool(tool) {
+// The Responses API treats function tools as strict unless told otherwise, and
+// strict mode rejects our schemas (optional properties, minLength, open
+// objects) — which failed EVERY assistant turn with a 400. Opt out explicitly.
+export function toResponsesTool(tool) {
   return {
     type: 'function',
     name: tool.name,
     description: tool.description,
     parameters: tool.inputSchema || { type: 'object', properties: {} },
+    strict: false,
   };
 }
 
@@ -256,6 +306,12 @@ function createDisabledProvider(reason) {
     name: 'openai',
     defaultModel: DEFAULT_MODEL,
     disabledReason: reason,
+    async checkChat() {
+      const error = new Error(reason);
+      error.statusCode = 409;
+      error.code = 'AI_PROVIDER_UNAVAILABLE';
+      throw error;
+    },
     async runTurn() {
       const error = new Error(reason);
       error.statusCode = 503;

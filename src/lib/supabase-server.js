@@ -26,7 +26,56 @@ export function createSupabaseServerClient({ env = process.env } = {}) {
       autoRefreshToken: false,
       persistSession: false,
     },
+    global: { fetch: createRetryingFetch() },
   });
+}
+
+const CLOCK_SKEW_PATTERN = /jwt issued at future|token is not valid yet|nbf/i;
+const RETRYABLE_STATUS = new Set([502, 503, 504]);
+
+// Supabase intermittently rejects valid requests with "JWT issued at future"
+// (clock skew between Vercel and Supabase). One of those mid-way through an
+// assistant turn used to fail the whole turn. Those rejections happen before
+// any work is done, so retrying is safe for every method. Gateway errors are
+// retried only for reads, where a repeat cannot duplicate a write.
+export function createRetryingFetch({ fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 300, sleep = defaultSleep } = {}) {
+  return async function retryingFetch(input, init = {}) {
+    const method = String(init.method || (typeof input === 'object' && input?.method) || 'GET').toUpperCase();
+    const replayable = !isStreamBody(init.body);
+    let attempt = 0;
+    for (;;) {
+      let response;
+      try {
+        response = await fetchImpl(input, init);
+      } catch (error) {
+        if (attempt >= retries || !replayable || !isReadMethod(method)) throw error;
+        attempt += 1;
+        await sleep(baseDelayMs * attempt);
+        continue;
+      }
+      if (attempt >= retries || !replayable) return response;
+      if (response.status === 401 || response.status === 403) {
+        const text = await response.clone().text().catch(() => '');
+        if (!CLOCK_SKEW_PATTERN.test(text)) return response;
+      } else if (!(RETRYABLE_STATUS.has(response.status) && isReadMethod(method))) {
+        return response;
+      }
+      attempt += 1;
+      await sleep(baseDelayMs * attempt);
+    }
+  };
+}
+
+function isReadMethod(method) {
+  return method === 'GET' || method === 'HEAD';
+}
+
+function isStreamBody(body) {
+  return Boolean(body && typeof body === 'object' && typeof body.getReader === 'function');
+}
+
+function defaultSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 export function assertProductionPersistence(env = process.env) {

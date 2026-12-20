@@ -139,11 +139,12 @@ function parseEnvFlagKeys(env) {
   const flags = {};
   for (const [key, value] of Object.entries(env)) {
     if (!key.startsWith('FEATURE_FLAG_')) continue;
-    const flag = key
-      .slice('FEATURE_FLAG_'.length)
-      .toLowerCase()
-      .replaceAll('__', '-')
-      .replaceAll('_', '.');
+    // FEATURE_FLAG_INVENTORY__CACHE -> inventory.cache and
+    // FEATURE_FLAG_BOOKING__ADMIN_PROPERTY_MAP -> booking.admin_property_map:
+    // a double underscore separates segments, single underscores are kept.
+    // Names without a double underscore keep the legacy "_ means ." rule.
+    const name = key.slice('FEATURE_FLAG_'.length).toLowerCase();
+    const flag = name.includes('__') ? name.replaceAll('__', '.') : name.replaceAll('_', '.');
     flags[flag] = normalizeFlagValue(value);
   }
   return flags;
