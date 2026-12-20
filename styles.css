@@ -1751,6 +1751,22 @@ body::before {
   }
 }
 
+/* The ribbon is also painted into the page's own background (the canvas). On iPhone, Safari's
+   toolbars, the status-bar area and the bounce past the top or bottom show that background,
+   not fixed elements, so the ribbon used to stop short there. Now it runs edge to edge. */
+html{
+  background:
+    linear-gradient(90deg, var(--accent-red) 0 7px, #fff 7px 10px, var(--accent-yellow) 10px 16px, #fff 16px 19px, var(--accent-blue) 19px 26px, var(--bone, #1B1B1D) 26px) repeat-y,
+    var(--bone, #1B1B1D);
+}
+@media (max-width: 600px){
+  html{ background:
+    linear-gradient(90deg, var(--accent-red) 0 5px, #fff 5px 7px, var(--accent-yellow) 7px 12px, #fff 12px 14px, var(--accent-blue) 14px 18px, var(--bone, #1B1B1D) 18px) repeat-y,
+    var(--bone, #1B1B1D); }
+}
+/* And the pinned ribbon reaches past the screen edges, so the bounce never shows its end. */
+body::before{ top:-50vh !important; bottom:-50vh !important; }
+
 /* ─── Booking map: zoom hint ─── */
 .siteplan-hint {
   position: absolute;
