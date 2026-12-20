@@ -1,6 +1,6 @@
 /* global Square */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import {
   addLocalDateDays,
   buildSquarePaymentRequest,
@@ -54,10 +54,19 @@ const FALLBACK_HOURS = defaultStoreHours();
 // The store's own clock: "today" and "open now" follow Plain, WA — not the
 // visitor's device time zone.
 const STORE_TIMEZONE = 'America/Los_Angeles';
+// The homepage HTML is built ahead of time. While the browser takes it over (hydration), every
+// date and time is read from the build's clock, in US English and the store's time zone, so the
+// first render matches the HTML exactly and nothing is rebuilt. Right after, the live clock resumes.
+const clock = { frozen: null };
+const freezeClock = (ms) => { clock.frozen = ms; };
+const nowDate = () => (clock.frozen != null ? new Date(clock.frozen) : new Date());
+const nowMs = () => nowDate().getTime();
+const LOCALE = () => (clock.frozen != null ? 'en-US' : undefined);
+const inStoreTz = (opts) => (clock.frozen != null ? { ...opts, timeZone: STORE_TIMEZONE } : opts);
 const storeNowParts = (timeZone = STORE_TIMEZONE) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone, weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  }).formatToParts(nowDate()).map(part => [part.type, part.value]));
   return {
     day: String(parts.weekday || '').toLowerCase(),
     date: `${parts.year}-${parts.month}-${parts.day}`,
@@ -134,6 +143,11 @@ const mapEmbedHref = (address = '') => {
     + '&zoom=18&maptype=satellite';
 };
 const dateInput = (offsetDays) => {
+  if (clock.frozen != null) {
+    const d = new Date(`${storeNowParts().date}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + offsetDays);
+    return d.toISOString().slice(0, 10);
+  }
   const date = new Date();
   date.setDate(date.getDate() + offsetDays);
   return [
@@ -174,7 +188,7 @@ const isOpenNow = (hour) => {
   const { minutes } = storeNowParts();
   return close > open ? minutes >= open && minutes < close : minutes >= open || minutes < close;
 };
-const specialDateLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const specialDateLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE(), { weekday: 'short', month: 'short', day: 'numeric' });
 const FUEL_LABELS = { unleaded: 'Unleaded', diesel: 'Diesel', premium: 'Premium', 'non-ethanol': 'Non-ethanol', propane: 'Propane' };
 const fuelPhrase = (fuel) => {
   const names = (fuel?.types?.length ? fuel.types : ['unleaded', 'diesel']).map(type => FUEL_LABELS[type] || type);
@@ -192,11 +206,11 @@ const compactHour = (hour) => {
   const h = (t = '') => (String(t).match(/\d{1,2}/) || ['?'])[0];
   return `${h(hour.open)}–${h(hour.close)}`;
 };
-const dateLabel = () => new Date().toLocaleDateString(undefined, {
+const dateLabel = () => nowDate().toLocaleDateString(LOCALE(), inStoreTz({
   weekday: 'short',
   month: 'short',
   day: 'numeric',
-});
+}));
 const glyphUrl = (label) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140"><rect width="220" height="140" fill="none"/><text x="110" y="78" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#11100E">${label}</text></svg>`)}")`;
 const GLYPHS = Object.freeze({
   bottle: glyphUrl('BOTTLE'),
@@ -433,7 +447,7 @@ const Hero = ({ flags = {}, heroImage = null, copy = {} }) => (
   </header>
 );
 
-const updatedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+const updatedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE(), inStoreTz({ month: 'short', day: 'numeric', year: 'numeric' })) : '');
 
 // ─── Today cards ──────────────────────────────────────────────────────────
 const TodayCards = ({ sites, bootstrap, loaded = true }) => {
@@ -1361,15 +1375,15 @@ const siteName = site => (site?.type === 'tent' ? String(site.siteNumber) : Stri
 const siteLong = site => `${site?.type === 'tent' ? 'Tent site' : 'Site'} ${siteName(site)}`;
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const parseDay = s => new Date(`${s}T12:00:00`);
-const longDay = s => (s ? parseDay(s).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : 'Pick a date');
-const shortDay = s => parseDay(s).toLocaleDateString([], { month: 'short', day: 'numeric' });
+const longDay = s => (s ? parseDay(s).toLocaleDateString(LOCALE(), { weekday: 'short', month: 'short', day: 'numeric' }) : 'Pick a date');
+const shortDay = s => parseDay(s).toLocaleDateString(LOCALE(), { month: 'short', day: 'numeric' });
 const nightsBetween = (a, b) => (a && b ? Math.max(0, Math.round((parseDay(b) - parseDay(a)) / 864e5)) : 0);
 const RIGS = ['Tent', 'Van / Truck', 'Trailer', 'Class C', 'Class A', 'Fifth Wheel'];
 const RIG_VALUE = { Trailer: 'Travel Trailer' };
 
 const RangeCalendar = ({ start, end, onPick, picking, setPicking, rowClass = 'rng' }) => {
-  const [view, setView] = useState(() => { const d = parseDay(start || isoDay(new Date())); d.setDate(1); return d; });
-  const todayIso = isoDay(new Date());
+  const [view, setView] = useState(() => { const d = parseDay(start || (clock.frozen != null ? storeNowParts().date : isoDay(new Date()))); d.setDate(1); return d; });
+  const todayIso = clock.frozen != null ? storeNowParts().date : isoDay(new Date());
   const y = view.getFullYear();
   const m = view.getMonth();
   const lead = new Date(y, m, 1).getDay();
@@ -1401,7 +1415,7 @@ const RangeCalendar = ({ start, end, onPick, picking, setPicking, rowClass = 'rn
       <div className="cal" aria-label="Pick your dates">
         <div className="cal-head">
           <button type="button" className="cal-nav" aria-label="Previous month" onClick={() => move(-1)}>‹</button>
-          <strong className="cal-title">{view.toLocaleDateString([], { month: 'long', year: 'numeric' })}</strong>
+          <strong className="cal-title">{view.toLocaleDateString(LOCALE(), { month: 'long', year: 'numeric' })}</strong>
           <button type="button" className="cal-nav" aria-label="Next month" onClick={() => move(1)}>›</button>
         </div>
         <div className="cal-dow">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i}>{d}</span>)}</div>
@@ -1571,7 +1585,7 @@ const ManageFlow = ({ sites, address, phone: storePhone, onClose, onSwitchSite, 
   };
 
   const n = nightsBetween(dates.a, dates.b);
-  const daysOut = booking ? Math.floor((parseDay(booking.startDate) - new Date()) / 86400000) : 0;
+  const daysOut = booking ? Math.floor((parseDay(booking.startDate) - nowDate()) / 86400000) : 0;
   const refundLine = daysOut >= 30 ? 'You get a full refund.' : daysOut >= 14 ? 'You get a 50% refund (arrival is 14–30 days out).' : 'Arrival is within 14 days, so no refund applies.';
   const back = <div className="sp-head"><button type="button" className="sp-back" onClick={() => go('booking')}>‹ Your stay</button></div>;
   const err = error && <p className="q-help" style={{ color: 'var(--oxide)' }}>{error}</p>;
@@ -2221,7 +2235,7 @@ const HlsPlayer = ({ src, title }) => {
 };
 
 const SnapshotCam = ({ src, title }) => {
-  const [frame, setFrame] = useState(() => ({ url: `${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, at: Date.now() }));
+  const [frame, setFrame] = useState(() => ({ url: `${src}${src.includes('?') ? '&' : '?'}t=${nowMs()}`, at: nowMs() }));
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
   const refresh = () => {
@@ -2233,6 +2247,8 @@ const SnapshotCam = ({ src, title }) => {
     next.src = url;
   };
   useEffect(() => {
+    // A picture from the pre-built page is old: fetch a fresh one straight away.
+    if (Date.now() - frame.at > 60000) refresh();
     const label = setInterval(() => tick(n => n + 1), 30000);
     const auto = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
     return () => { clearInterval(label); clearInterval(auto); };
@@ -2259,8 +2275,8 @@ const SnapshotCam = ({ src, title }) => {
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     };
   }, [full]);
-  const mins = Math.round((Date.now() - frame.at) / 60000);
-  const time = new Date(frame.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const mins = Math.round((nowMs() - frame.at) / 60000);
+  const time = new Date(frame.at).toLocaleTimeString(LOCALE(), inStoreTz({ hour: 'numeric', minute: '2-digit' }));
   return (
     <>
       <button type="button" className="live-cam live-cam-btn" onClick={() => setFull(true)} aria-label="Show the camera full screen">
@@ -2426,9 +2442,12 @@ const Foot = ({ visible = {}, phone = '', address = '', instagramUrl = '' }) => 
 );
 
 // ─── App ─────────────────────────────────────────────────────────────────
-const App = () => {
-  const [bootstrap, setBootstrap] = useState(emptyBootstrap);
+const App = ({ initialBootstrap = null } = {}) => {
+  const [bootstrap, setBootstrap] = useState(() => (initialBootstrap ? normalizeBootstrap(initialBootstrap) : emptyBootstrap));
   const [availabilityIds, setAvailabilityIds] = useState(null);
+  // After taking over the pre-built page, switch from the build's clock to the live one.
+  const [, setClockTick] = useState(0);
+  useEffect(() => { if (clock.frozen != null) { clock.frozen = null; setClockTick(n => n + 1); } }, []);
   const sites = useMemo(() => {
     const ids = availabilityIds ? new Set(availabilityIds) : null;
     return (bootstrap.rvSites || []).map(site => toMapSite(site, ids));
@@ -2745,4 +2764,33 @@ function fileToDataUrl(file) {
   });
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+export { App, freezeClock };
+
+// In the browser, mount the app. The build also imports this file in Node to
+// pre-render the homepage HTML for crawlers; there it must not mount.
+// The pre-rendered page also carries the data it was built from, so the first
+// browser render matches the HTML already on screen (no flash of empty cards).
+// Live data is still fetched right after mount.
+function readPrerenderedBootstrap() {
+  try {
+    const el = document.getElementById('midway-bootstrap');
+    return el ? JSON.parse(el.textContent) : null;
+  } catch {
+    return null;
+  }
+}
+
+// When the page arrived pre-built, take over that HTML in place (hydrate) instead of
+// replacing it, so a swipe or tap that starts before the code loads is never lost.
+if (!globalThis.__MIDWAY_PRERENDER__) {
+  const rootEl = document.getElementById('root');
+  const pre = readPrerenderedBootstrap();
+  if (pre?.data && rootEl.firstElementChild) {
+    freezeClock(pre.builtAt);
+    hydrateRoot(rootEl, <App initialBootstrap={pre.data} />, {
+      onRecoverableError: (err) => { window.__midwayHydrationErrors = (window.__midwayHydrationErrors || 0) + 1; console.warn('hydration', err); },
+    });
+  } else {
+    createRoot(rootEl).render(<App initialBootstrap={null} />);
+  }
+}
