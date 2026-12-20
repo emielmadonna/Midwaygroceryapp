@@ -1818,3 +1818,26 @@ body::before {
 /* With a banner showing, everything fixed at the top moves down under it. */
 body.has-announcement .nav { top: var(--announcement-h, 38px); }
 body.has-announcement .hero { padding-top: var(--announcement-h, 38px); }
+
+/* Snow storefront: keep the lit MIDWAY sign visible. Copy sits low over the
+   snow, with a bottom-weighted shade so it stays readable. */
+.hero.hero-redesign {
+  justify-content: flex-end;
+  min-height: clamp(600px, 92svh, 780px);
+}
+.hero-redesign .hero-bg { object-position: center 38%; }
+.hero-redesign .hero-shade {
+  background:
+    linear-gradient(180deg, rgba(15,15,17,.35) 0%, rgba(15,15,17,0) 22%, rgba(15,15,17,0) 40%, rgba(15,15,17,.72) 70%, rgba(15,15,17,.9) 100%);
+}
+.hero-redesign .hero-headline { text-shadow: 0 2px 24px rgba(0,0,0,.45); }
+@media (max-width: 700px) {
+  .hero.hero-redesign { min-height: clamp(560px, 88svh, 720px); }
+  .hero-redesign .hero-bg { object-position: 42% 30%; }
+}
+@media (min-width: 701px) {
+  .hero.hero-redesign { min-height: clamp(640px, 100svh, 900px); padding-bottom: clamp(40px, 5vw, 64px); }
+  .hero-redesign .hero-bg { object-position: center 30%; }
+  .hero-redesign .hero-headline { font-size: clamp(40px, 4.6vw, 64px); }
+  .hero-redesign .hero-lede { margin-top: 14px; }
+}

@@ -1224,7 +1224,7 @@ async function getSquareOAuthPlatformConfig({ store, platformProviderConfigs = [
   };
 }
 
-async function getInstagramOAuthPlatformConfig({ store, platformProviderConfigs = [] } = {}) {
+async function getInstagramOAuthPlatformConfig({ store, platformProviderConfigs = [], env = process.env } = {}) {
   const configuredRecord = await resolvePlatformProviderConfig({
     store,
     platformProviderConfigs,
@@ -1236,15 +1236,19 @@ async function getInstagramOAuthPlatformConfig({ store, platformProviderConfigs 
     || publicConfig.applicationId
     || publicConfig.application_id
     || publicConfig.clientId
-    || publicConfig.client_id;
+    || publicConfig.client_id
+    || String(env.INSTAGRAM_APP_ID || '').trim();
   const clientSecret = configuredRecord?.clientSecret
     || credentials.clientSecret
     || credentials.client_secret
     || credentials.appSecret
-    || credentials.app_secret;
+    || credentials.app_secret
+    || String(env.INSTAGRAM_APP_SECRET || '').trim();
   const redirectUri = configuredRecord?.redirectUri
     || publicConfig.redirectUri
-    || publicConfig.redirect_uri;
+    || publicConfig.redirect_uri
+    || String(env.INSTAGRAM_REDIRECT_URI || '').trim()
+    || undefined;
   const scopes = normalizeScopes(
     configuredRecord?.scopes
       || publicConfig.scopes
@@ -1254,8 +1258,8 @@ async function getInstagramOAuthPlatformConfig({ store, platformProviderConfigs 
   const apiBaseUrl = publicConfig.apiBaseUrl || publicConfig.api_base_url || 'https://graph.instagram.com';
   const feedLimit = Number(publicConfig.feedLimit || publicConfig.feed_limit || 6);
   const missing = [
-    ['platform_provider_configs.instagram.public_config.applicationId', applicationId],
-    ['platform_provider_configs.instagram.encrypted_credentials.clientSecret', clientSecret],
+    ['INSTAGRAM_APP_ID', applicationId],
+    ['INSTAGRAM_APP_SECRET', clientSecret],
   ].filter(([, value]) => !value).map(([name]) => name);
 
   return {

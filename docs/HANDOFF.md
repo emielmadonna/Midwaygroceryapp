@@ -21,6 +21,22 @@ storefront is midwayplain.com (redirects to www).
 - **After any admin UI deploy, hard-refresh the admin tab (Cmd+Shift+R)** — an
   old open tab runs stale JS and shows stale errors.
 
+## December 2026 update (website + assistant)
+See `docs/PLAN-2026-12-website-and-assistant.md` for the full plan. Shipped:
+- Assistant: Responses API tools sent non-strict (every tool call was failing),
+  reasoning items replayed, clear OpenAI error messages, server-side pending
+  approvals, Supabase JWT-clock-skew retries, "Test" in Connections makes a real call.
+- Website tools for the assistant + an admin **Website** page: photos (Supabase
+  Storage bucket `midway-site-media`), weekly + holiday hours, banner, homepage
+  words, fuel types (unleaded & diesel), live cam. Content lives in the
+  `site_content` table — **apply `supabase_site_content_migration.sql`**.
+- Google Maps two-way hours sync (`src/lib/google-business-service.js`):
+  pushes on every hours edit; cron `/api/cron/google-hours-sync` every 6h;
+  3-way merge, website wins on conflict.
+- Instagram connect card; stored OAuth connection beats env defaults; feed cached 15 min.
+- Live cam: see `docs/LIVE-CAM.md`.
+- `/api/health` now reports google, instagram, siteContent, liveCam, cron.
+
 ## Access, credentials, gotchas (READ FIRST)
 - **Supabase MCP server connected to Claude is the WRONG project (OutreachPilot).**
   Never use it for Midway. Midway prod is org "Midway", project ref
