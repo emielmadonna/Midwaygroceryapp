@@ -181,25 +181,45 @@ export function createGoogleBusinessService({
         throw serviceError('GOOGLE_BUSINESS_NO_REFRESH', 'Google did not grant offline access. Remove Midway from your Google account permissions and connect again.', 400);
       }
       accessTokenCache = { token: token.accessToken, expiresAt: new Date(token.expiresAt).getTime() };
-      const api = createGoogleBusinessClient({ accessToken: token.accessToken, fetchImpl });
-      const accounts = await api.listAccounts();
-      const choices = [];
-      for (const account of accounts) {
-        for (const location of await api.listLocations(account.name)) {
-          choices.push({ accountName: account.name, locationName: location.name, title: location.title || location.name, address: formatAddress(location.storefrontAddress) });
-        }
-      }
-      const only = choices.length === 1 ? choices[0] : null;
+      // Keep the sign-in first: listing locations can fail (for example while
+      // Google has not yet granted API quota), and that should not undo it.
       await writeConnection({
         status: 'connected',
         encryptedCredentials: { refreshTokenCiphertext: encryptProviderSecret(token.refreshToken, env) },
-        externalAccountId: only?.accountName ?? null,
-        externalLocationId: only?.locationName ?? null,
         errorMessage: null,
         updatedBy: actor?.email || 'owner',
-        publicConfig: { pendingState: null, locationChoices: only ? [] : choices, locationTitle: only?.title ?? null, syncedHours: null },
+        publicConfig: { pendingState: null, syncedHours: null },
       });
-      return { ...(await service.status()), locationsFound: choices.length };
+      const found = await service.findLocations();
+      return { ...(await service.status()), locationsFound: found.count, ...(found.error ? { warning: found.error } : {}) };
+    },
+
+    // Lists the Google listings this sign-in can manage; picks the only one.
+    async findLocations() {
+      try {
+        const api = await client();
+        const choices = [];
+        for (const account of await api.listAccounts()) {
+          for (const location of await api.listLocations(account.name)) {
+            choices.push({ accountName: account.name, locationName: location.name, title: location.title || location.name, address: formatAddress(location.storefrontAddress) });
+          }
+        }
+        const only = choices.length === 1 ? choices[0] : null;
+        await writeConnection({
+          externalAccountId: only?.accountName ?? null,
+          externalLocationId: only?.locationName ?? null,
+          errorMessage: choices.length ? null : 'This Google account manages no Business Profile listings.',
+          publicConfig: { locationChoices: only ? [] : choices, locationTitle: only?.title ?? null },
+        });
+        return { count: choices.length };
+      } catch (error) {
+        const waiting = /\b429\b|quota/i.test(error.message || '');
+        const message = waiting
+          ? 'Signed in. Waiting for Google to approve Business Profile API access for this project; hours sync starts on its own once it does.'
+          : error.message;
+        await writeConnection({ errorMessage: message });
+        return { count: 0, error: message };
+      }
     },
 
     async selectLocation({ locationName: chosen, actor } = {}) {
@@ -262,8 +282,16 @@ export function createGoogleBusinessService({
     // Called by the cron and the "Sync now" button.
     async sync() {
       const connection = await readConnection();
-      if (!connection?.encryptedCredentials?.refreshTokenCiphertext || !connection.externalLocationId) {
+      if (!connection?.encryptedCredentials?.refreshTokenCiphertext) {
         return { ok: true, direction: 'skipped', detail: 'Google Business Profile is not connected.' };
+      }
+      if (!connection.externalLocationId) {
+        // Signed in but no listing yet (e.g. API access was pending): try again.
+        const found = await service.findLocations();
+        if (!(await readConnection())?.externalLocationId) {
+          return { ok: false, direction: 'skipped', detail: found.error || 'Pick which Google listing is Midway under Connections.' };
+        }
+        return service.sync();
       }
       try {
         const [ours, google] = await Promise.all([ourHours(), service.readGoogleHours()]);
