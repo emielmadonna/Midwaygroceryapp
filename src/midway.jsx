@@ -493,43 +493,46 @@ const lowestPrice = (items = []) => {
   return `from $${Number.isInteger(min) ? min : min.toFixed(2)}`;
 };
 
-// The menu starts collapsed: one card per category (count + starting price),
-// and "See the full menu" opens every item as a name / size / price row.
+// The menu starts closed: one centered bar (categories + counts). Tapping it
+// slides out a single menu with every item as name … price, size underneath.
 const Coffee = ({ menu = COFFEE }) => {
   const [open, setOpen] = useState(false);
   if (!menu || Object.keys(menu).length === 0) return null;
   const cats = Object.entries(menu).filter(([, items]) => (items || []).length);
+  let n = 0;
   return (
   <section className={`section reveal coffee-section${open ? ' is-open' : ''}`} id="coffee" style={{ background: 'var(--paper)' }}>
-    <div className="head">
-      <h2>The bar &amp; <em>the kitchen.</em></h2>
-      <p>Coffee, snacks, cold drinks, ice cream, and quick road food for people heading into Plain, Leavenworth, or a weekend stay.</p>
+    <div className="head menu-head">
+      <h2 className="menu-title">Menu</h2>
     </div>
-    <div className="menu-cats" id="coffee-menu">
-      {cats.map(([cat, items]) => (
-        <div className={`menu-cat${items.length > 6 ? ' menu-cat--wide' : ''}`} key={cat}>
-          <div className="menu-cat-head">
-            <h3>{cat}</h3>
-            <span className="menu-cat-meta">{items.length} {items.length === 1 ? 'item' : 'items'}{lowestPrice(items) ? ` · ${lowestPrice(items)}` : ''}</span>
-          </div>
-          {open ? (
-            <ul className="menu-items">
-              {items.map(it => (
-                <li className="menu-item" key={it.n}>
-                  <span className="menu-item-n">{it.n}{it.d && <small>{it.d}</small>}</span>
-                  <span className="menu-item-p">{it.p}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="menu-cat-peek">{items.slice(0, 4).map(it => it.n).join(' · ')}{items.length > 4 ? ' · …' : ''}</p>
-          )}
-        </div>
-      ))}
-    </div>
-    <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="coffee-menu" onClick={() => setOpen(v => !v)}>
-      {open ? 'Hide the menu ↑' : 'See the full menu ↓'}
+    <button type="button" className="menu-bar" aria-expanded={open} aria-controls="coffee-menu" onClick={() => setOpen(v => !v)}>
+      <span className="menu-bar-cats">
+        {cats.map(([cat, items]) => (
+          <span className="menu-chip" key={cat}>{cat}<b>{items.length}</b><small>{lowestPrice(items)}</small></span>
+        ))}
+      </span>
+      <span className="menu-bar-cta">{open ? 'Close the menu' : 'Open the menu'}<i className="menu-chevron" aria-hidden="true" /></span>
     </button>
+    <div className="menu-panel" id="coffee-menu" aria-hidden={!open}>
+      <div className="menu-panel-inner">
+        <div className="menu-sheet">
+          {cats.map(([cat, items]) => (
+            <div className="menu-group" key={cat}>
+              <h3 className="menu-group-title">{cat}</h3>
+              <ul className={`menu-items${items.length > 6 ? ' menu-items--two' : ''}`}>
+                {items.map(it => (
+                  <li className="menu-item" key={it.n} style={{ '--i': n++ }}>
+                    <span className="menu-item-n">{it.n}{it.d && <small>{it.d}</small>}</span>
+                    <span className="menu-item-dots" aria-hidden="true" />
+                    <span className="menu-item-p">{it.p}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   </section>
   );
 };
