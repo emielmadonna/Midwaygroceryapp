@@ -1877,11 +1877,13 @@ const HlsPlayer = ({ src, title }) => {
 const SnapshotCam = ({ src, title }) => {
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setTick(Date.now()), 30000);
+    // New frame every minute while the tab is visible (the server caches 60s).
+    const timer = setInterval(() => { if (!document.hidden) setTick(Date.now()); }, 60000);
     return () => clearInterval(timer);
   }, []);
   const joiner = src.includes('?') ? '&' : '?';
-  return <img src={`${src}${joiner}t=${tick}`} alt={title} />;
+  const minute = Math.floor(tick / 60000);
+  return <img src={`${src}${joiner}t=${minute}`} alt={`${title} — latest camera photo`} />;
 };
 
 const LiveCam = ({ cam, hours = [], specialHours = [] }) => {
@@ -1902,7 +1904,7 @@ const LiveCam = ({ cam, hours = [], specialHours = [] }) => {
   if (offline) player = <div className="cam-offline">{cam.offlineMessage || 'The camera is offline right now.'}</div>;
   else if (!visible) player = <div className="cam-offline">Loading the live view…</div>;
   else if (cam.provider === 'hls') player = <HlsPlayer src={cam.url} title={title} />;
-  else if (cam.provider === 'snapshot') player = <SnapshotCam src={cam.url} title={title} />;
+  else if (cam.provider === 'snapshot') player = <SnapshotCam src={cam.url.replace(/^\/api(?=\/)/, API_ROOT)} title={title} />;
   else player = (
     <iframe
       title={title}

@@ -50,6 +50,7 @@ import { createQuickBooksService } from '../lib/quickbooks-service.js';
 import { createQuickBooksDailySales } from '../lib/quickbooks-daily-sales.js';
 import { registerQuickBooksTools } from '../lib/quickbooks-tools.js';
 import { createGoogleBusinessService, registerGoogleBusinessTools } from '../lib/google-business-service.js';
+import { createLiveCamProxy } from '../lib/live-cam-proxy.js';
 
 export function createApiRouter({
   store = null,
@@ -397,6 +398,23 @@ export function createApiRouter({
     service: idempotencyService,
     tenantId: resolvedStore.tenantId,
   }));
+
+  const liveCamProxy = createLiveCamProxy({ siteContent, fetchImpl });
+  router.get('/public/live-cam.jpg', async (_req, res) => {
+    try {
+      const frame = await liveCamProxy.latest();
+      if (!frame) return res.status(404).json(apiError('LIVE_CAM_OFF', 'The live cam is not turned on.'));
+      res.set({
+        'Content-Type': frame.type,
+        'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=300',
+        'Last-Modified': frame.lastModified,
+        'X-Midway-Cam': frame.stale ? 'stale' : 'fresh',
+      });
+      res.send(frame.body);
+    } catch (error) {
+      res.status(502).json(apiError('LIVE_CAM_UNAVAILABLE', error.message));
+    }
+  });
 
   router.get('/public/bootstrap', async (req, res) => {
     try {

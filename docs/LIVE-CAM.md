@@ -1,5 +1,12 @@
 # Live cam on midwayplain.com
 
+**Current setup (Dec 2026):** the store's Reolink uploads a still to Lake
+Wenatchee Info sunrise to sunset. Choose **Refreshing photo** and paste
+`https://lakewenatcheeinfo.com/wp-json/lwi/v1/cam/434499dd9c`. Our server
+(`/api/public/live-cam.jpg`) fetches the newest frame at most once a minute
+and serves it from midwayplain.com; visitors' pages refresh it every minute.
+Later, point the Reolink's FTP upload at our own storage to drop the middleman.
+
 The website can show the camera four ways. Pick one, then paste the link in
 **Admin › Website › Live cam** (or tell Midway in chat: "put the live cam on the site, here's the link …").
 

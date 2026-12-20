@@ -159,8 +159,9 @@ export function publicSiteContent(content, { now = new Date(), timezone = 'Ameri
       ? { text: announcement.text, linkUrl: announcement.linkUrl, linkLabel: announcement.linkLabel, tone: announcement.tone }
       : null,
     specialHours: value.specialHours.filter(row => row.date >= today && row.date <= horizon),
+    // Snapshot cams are served from our own domain (src/lib/live-cam-proxy.js).
     liveCam: value.liveCam.enabled && value.liveCam.url
-      ? { provider: value.liveCam.provider, url: value.liveCam.url, title: value.liveCam.title, onlyDuringOpenHours: value.liveCam.onlyDuringOpenHours, offlineMessage: value.liveCam.offlineMessage }
+      ? { provider: value.liveCam.provider, url: value.liveCam.provider === 'snapshot' ? '/api/public/live-cam.jpg' : value.liveCam.url, title: value.liveCam.title, onlyDuringOpenHours: value.liveCam.onlyDuringOpenHours, offlineMessage: value.liveCam.offlineMessage }
       : null,
     copy: value.copy,
     fuel: value.fuel,
