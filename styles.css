@@ -2689,6 +2689,13 @@ a.tc:hover{ transform:translateY(-2px); background:linear-gradient(180deg,rgba(2
 .section, .today-cards, .foot{ padding-right:calc(var(--pad) + var(--ribbon)) !important; }
 .hero-redesign .hero-copy{ margin-right:var(--ribbon); }
 .lp-wrap{ position:relative; left:calc(var(--ribbon) / -2); }
+/* Phones: the ribbon reads as the screen's left edge, so content gets the same gap from the
+   ribbon as from the right edge (lined up with the nav) instead of centring on the glass. */
+@media (max-width:860px){
+  .section, .today-cards, .foot{ padding-right:var(--pad) !important; }
+  .hero-redesign .hero-copy{ margin-right:0; }
+  .lp-wrap{ left:0; }
+}
 
 .tc-emoji{ font-size:22px; line-height:1; }
 
@@ -2968,3 +2975,7 @@ html, body{ overflow-x:clip; }
 .cam-full img{ width:100%; height:100%; object-fit:contain; }
 .cam-full-bar{ position:absolute; left:50%; bottom:max(16px, env(safe-area-inset-bottom)); transform:translateX(-50%); display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center; padding:8px 10px 8px 16px; border-radius:999px; background:rgba(13,13,15,.8); color:#F1F0EB; font:500 13px/1 var(--sans); cursor:default; max-width:calc(100% - 24px); }
 .cam-full-bar button{ min-height:40px; padding:0 14px; border-radius:999px; border:1px solid rgba(241,240,235,.25); background:transparent; color:#F1F0EB; font:600 13px/1 var(--sans); cursor:pointer; }
+
+/* Menu title: an invisible twin of the chevron on the left keeps the word itself dead centre. */
+.menu-trigger::before{ content:""; flex:none; width:20px; height:20px; }
+@media (max-width:600px){ .menu-trigger::before{ width:15px; height:15px; } }
