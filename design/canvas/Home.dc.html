@@ -954,6 +954,20 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
   #root > .today-screen .tc-bar{ margin-top:clamp(5px, 8.1px, 9px); }
 }
 
+/* Phone: the Today screen uses the same cards as the desktop hero (nav tint, blur, hairline), centred
+   on one even background with the ticker resting on the bottom edge. */
+@media (max-width:600px){
+  #root > .today-screen{ background:var(--bone); gap:0; padding-top:64px; justify-content:flex-start; }
+  #root > .today-screen > .today-cards{ background:transparent !important; margin:auto 0; padding:clamp(12px, 20.3px, 24px) var(--pad); gap:clamp(10px, 13.5px, 14px) !important; }
+  #root > .today-screen .tc{ background:color-mix(in srgb, var(--bone) 86%, transparent) !important; -webkit-backdrop-filter:blur(18px) saturate(112%); backdrop-filter:blur(18px) saturate(112%); border:1px solid var(--rule) !important; border-radius:18px !important; padding:clamp(14px, 18.6px, 20px) 20px !important; box-shadow:none; }
+  #root > .today-screen .tc-l{ font:600 13px var(--sans) !important; color:var(--mute) !important; margin-bottom:clamp(4px, 6.8px, 8px); }
+  #root > .today-screen .tc-v{ font-size:clamp(34px, 43.9px, 46px) !important; }
+  #root > .today-screen .tc-v small{ font-size:18px !important; }
+  #root > .today-screen .tc-s{ margin-top:clamp(4px, 6.8px, 8px); font-size:13px !important; line-height:1.4 !important; color:var(--ink-2) !important; }
+  #root > .today-screen .tc-bar{ margin-top:clamp(6px, 8.4px, 10px); }
+  #root > .today-screen > .marquee{ margin-top:0; }
+}
+
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
 .menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid transparent; background:transparent; box-shadow:none; overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), background .5s, border-color .5s, box-shadow .5s; }

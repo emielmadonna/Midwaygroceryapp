@@ -2873,6 +2873,20 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #root > .today-screen .tc-bar{ margin-top:clamp(5px, .9vh, 9px); }
 }
 
+/* Phone: the Today screen uses the same cards as the desktop hero (nav tint, blur, hairline), centred
+   on one even background with the ticker resting on the bottom edge. */
+@media (max-width:860px){
+  html.snap-home #root > .today-screen{ background:var(--bone); gap:0; padding-top:64px; justify-content:flex-start; }
+  html.snap-home #root > .today-screen > .today-cards{ background:transparent !important; margin:auto 0; padding:clamp(12px, 2.4vh, 24px) var(--pad); gap:clamp(10px, 1.6vh, 14px) !important; }
+  html.snap-home #root > .today-screen .tc{ background:color-mix(in srgb, var(--bone) 86%, transparent) !important; -webkit-backdrop-filter:blur(18px) saturate(112%); backdrop-filter:blur(18px) saturate(112%); border:1px solid var(--rule) !important; border-radius:18px !important; padding:clamp(14px, 2.2vh, 20px) 20px !important; box-shadow:none; }
+  html.snap-home #root > .today-screen .tc-l{ font:600 13px var(--sans) !important; color:var(--mute) !important; margin-bottom:clamp(4px, .8vh, 8px); }
+  html.snap-home #root > .today-screen .tc-v{ font-size:clamp(34px, 5.2vh, 46px) !important; }
+  html.snap-home #root > .today-screen .tc-v small{ font-size:18px !important; }
+  html.snap-home #root > .today-screen .tc-s{ margin-top:clamp(4px, .8vh, 8px); font-size:13px !important; line-height:1.4 !important; color:var(--ink-2) !important; }
+  html.snap-home #root > .today-screen .tc-bar{ margin-top:clamp(6px, 1vh, 10px); }
+  html.snap-home #root > .today-screen > .marquee{ margin-top:0; }
+}
+
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
 .menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid transparent; background:transparent; box-shadow:none; overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), background .5s, border-color .5s, box-shadow .5s; }
