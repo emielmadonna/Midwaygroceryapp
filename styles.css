@@ -2990,3 +2990,12 @@ html, body{ overflow-x:clip; }
   #root #live .live-cam img { object-position: 58% 60%; }
   #root #live .cam-meta { max-width: none; }
 }
+
+/* Loading skeletons: shown only until the real data arrives; never stand-in photos or numbers. */
+.skel, .skel-card{ background:linear-gradient(90deg, rgba(241,240,235,.06) 0%, rgba(241,240,235,.12) 50%, rgba(241,240,235,.06) 100%); background-size:200% 100%; animation:skel 1.4s ease-in-out infinite; }
+.skel{ display:inline-block; border-radius:8px; vertical-align:middle; }
+.skel-v{ width:3.2ch; height:.8em; }
+.skel-s{ width:70%; height:1em; }
+.skel-card{ display:block; border-radius:18px; }
+@keyframes skel{ from{ background-position:200% 0; } to{ background-position:-200% 0; } }
+@media (prefers-reduced-motion: reduce){ .skel, .skel-card{ animation:none; } }

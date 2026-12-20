@@ -339,7 +339,7 @@ const NavRing = ({ open = 0, total = 0 }) => {
     const id = requestAnimationFrame(() => requestAnimationFrame(() => setOffset(ratio >= 1 ? 0 : RING_C * (1 - ratio))));
     return () => cancelAnimationFrame(id);
   }, [ratio]);
-  const color = ratio > 0.5 ? '#7BD88F' : ratio > 0.15 ? '#F2C14E' : '#E4483B';
+  const color = !total ? 'transparent' : ratio > 0.5 ? '#7BD88F' : ratio > 0.15 ? '#F2C14E' : '#E4483B';
   return (
     <svg className="nav-ring" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="12" cy="12" r="9" fill="none" stroke="rgba(241,240,235,.18)" strokeWidth="3.5" />
@@ -436,7 +436,7 @@ const Hero = ({ flags = {}, heroImage = null, copy = {} }) => (
 const updatedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
 // ─── Today cards ──────────────────────────────────────────────────────────
-const TodayCards = ({ sites, bootstrap }) => {
+const TodayCards = ({ sites, bootstrap, loaded = true }) => {
   const today = todayHour(bootstrap.hours || [], bootstrap.specialHours || []);
   const open = sites.filter(s => !s.taken).length;
   const total = sites.length;
@@ -446,12 +446,13 @@ const TodayCards = ({ sites, bootstrap }) => {
     <section id="today" className="today-cards">
       <a className="tc" href="#find" title="See our full hours">
         <div className="tc-l">Store today <span className="tc-go">→</span></div>
+        {!loaded ? <><div className="tc-v"><span className="skel skel-v" /></div><div className="tc-s"><span className="skel skel-s" /></div></> : <>
         <div className="tc-v">{compactHour(today)}</div>
         <div className="tc-s">
           {today?.closed ? `Closed today${today.note ? ` · ${today.note}` : ''}` : hourLabel(today).replace(' - ', ' – ')}
           {!today?.closed && today?.note ? ` · ${today.note}` : ''}
           {updated ? ` · updated ${updated}` : ''}
-        </div>
+        </div></>}
       </a>
       <div className="tc tc-fuel">
         <div className="tc-l">Fuel</div>
@@ -461,8 +462,10 @@ const TodayCards = ({ sites, bootstrap }) => {
       {bootstrap.featureFlags?.rvBooking && total > 0 && (
         <a className="tc tc-camp" href="#stay">
           <div className="tc-l">Camp sites open <span className="tc-go">→</span></div>
-          <div className="tc-v"><span className="avail-n2">{open}</span><small>/<span className="avail-t">{total}</span></small></div>
-          <div className="tc-bar"><i style={{ width: `${(open / total) * 100}%` }} /></div>
+          {loaded
+            ? <><div className="tc-v"><span className="avail-n2">{open}</span><small>/<span className="avail-t">{total}</span></small></div>
+              <div className="tc-bar"><i style={{ width: `${(open / total) * 100}%` }} /></div></>
+            : <><div className="tc-v"><span className="skel skel-v" /></div><div className="tc-bar" /></>}
           <div className="tc-s">Full hookups &amp; tent sites. (Click Me)</div>
         </a>
       )}
@@ -860,6 +863,8 @@ const SitePlan = ({ sel, setSel, sites }) => {
     clientY: (a.clientY + b.clientY) / 2,
   });
   const onWheel = (event) => {
+    // A plain scroll over the map scrolls the page; pinch (ctrl+wheel) or ⌘/Ctrl-scroll zooms.
+    if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     // exponential factor = smooth, consistent zoom regardless of delta magnitude
     // Mac trackpad pinch arrives as ctrl+wheel with tiny deltas — needs a much
@@ -1097,7 +1102,7 @@ const SitePlan = ({ sel, setSel, sites }) => {
         <button type="button" aria-label="Show whole map" onClick={() => setView(1, 0, 0)}>⤢</button>
       </div>
       <div className="siteplan-hint" aria-hidden="true">
-        <span className="siteplan-hint-ic">⤢</span> <span className="hint-mouse">Scroll to zoom · drag to pan</span><span className="hint-touch">Pinch to zoom · drag sideways to pan</span>
+        <span className="siteplan-hint-ic">⤢</span> <span className="hint-mouse">Pinch or Ctrl-scroll to zoom · drag to pan</span><span className="hint-touch">Pinch to zoom · drag sideways to pan</span>
       </div>
     </div>
   );
@@ -2052,14 +2057,15 @@ const Events = ({ events = EVENTS }) => {
 
 // ─── Instagram ───────────────────────────────────────────────────────────
 const IG_GLYPH = <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.5" fill="none" stroke="currentColor" strokeWidth="2" /><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" strokeWidth="2" /><circle cx="17.4" cy="6.6" r="1.3" fill="currentColor" /></svg>;
-const Instagram = ({ settings = {} }) => {
+const Instagram = ({ settings = {}, loaded = true }) => {
   const rowRef = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: false });
   const handle = settings.instagramHandle || 'midwaygrocer';
   const profileUrl = settings.instagramUrl || `https://www.instagram.com/${handle}/`;
   const feed = buildInstagramPosts(settings);
-  // Until the account is connected, show store photos that link to the profile.
-  const posts = feed.length ? feed : [0, 1, 2, 3].map(i => ({ image: fallbackInstagramImage(i), href: profileUrl, caption: '' }));
+  const [broken, setBroken] = useState(() => new Set());
+  // Real posts only. While the feed loads the row shows empty skeleton cards, never stock photos.
+  const posts = feed.filter(p => !broken.has(p.image));
   const sync = () => {
     const row = rowRef.current;
     if (row) setEdges({ start: row.scrollLeft < 8, end: row.scrollLeft + row.clientWidth > row.scrollWidth - 8 });
@@ -2070,6 +2076,7 @@ const Instagram = ({ settings = {} }) => {
     const card = row?.querySelector('.instagram-card');
     row?.scrollBy({ left: dir * ((card ? card.getBoundingClientRect().width : 260) + 14), behavior: 'smooth' });
   };
+  if (loaded && !posts.length) return null;
   return (
     <section className="section reveal instagram-section" id="instagram">
       <div className="instagram-head">
@@ -2081,9 +2088,10 @@ const Instagram = ({ settings = {} }) => {
       </div>
       <div className="ig-scroll-wrap">
         <div className="instagram-gallery" aria-label="Midway Instagram gallery" ref={rowRef} onScroll={sync}>
+          {!loaded && [0, 1, 2, 3].map(i => <span className="instagram-card skel-card" key={`skel-${i}`} aria-hidden="true" />)}
           {posts.map((post, index) => (
             <a className="instagram-card" key={`${post.href}-${index}`} href={post.href || profileUrl} target="_blank" rel="noreferrer">
-              <img src={post.image} alt={post.caption || 'Midway on Instagram'} loading="lazy" onError={event => { event.currentTarget.src = fallbackInstagramImage(index); }} />
+              <img src={post.image} alt={post.caption || 'Midway on Instagram'} loading="lazy" onError={() => setBroken(b => new Set(b).add(post.image))} />
             </a>
           ))}
         </div>
@@ -2108,9 +2116,6 @@ function buildInstagramPosts(settings = {}) {
     : [];
 }
 
-function fallbackInstagramImage(index = 0) {
-  return ['/images/store-interior.jpg', '/images/store-exterior.jpg', '/images/exterior-wide.jpg', '/images/exterior-detailed.jpg'][index % 4];
-}
 
 function instagramPostCaption(postUrl = '') {
   const cleaned = String(postUrl).replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/$/, '');
@@ -2482,6 +2487,8 @@ const App = () => {
   useSectionPager();
   useHoursStructuredData(bootstrap);
 
+  // Until the real data arrives nothing shows stand-in values: the parts that depend on it wait (skeletons).
+  const loaded = bootstrap.source !== 'static-fallback';
   const visibleSections = {
     coffee: !!(bootstrap.featureFlags?.coffee && Object.keys(bootstrap.coffeeMenu || {}).length),
     products: !!(bootstrap.featureFlags?.products && (bootstrap.products || []).length),
@@ -2494,13 +2501,13 @@ const App = () => {
   return (
     <>
       {bootstrap.announcement && <Announcement announcement={bootstrap.announcement} />}
-      <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} openSites={sites.filter(s => !s.taken).length} totalSites={sites.length} />
+      <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} openSites={loaded ? sites.filter(s => !s.taken).length : 0} totalSites={loaded ? sites.length : 0} />
       <Hero flags={bootstrap.featureFlags} heroImage={bootstrap.media?.hero || null} copy={bootstrap.copy || {}} />
       <div className="today-screen">
-        <TodayCards sites={sites} bootstrap={bootstrap} />
+        <TodayCards sites={sites} bootstrap={bootstrap} loaded={loaded} />
         <Marquee />
       </div>
-      {visibleSections.instagram && <Instagram settings={bootstrap.settings || {}} />}
+      {visibleSections.instagram && <Instagram settings={bootstrap.settings || {}} loaded={loaded} />}
       {visibleSections.products && <OrderAhead products={bootstrap.products || []} onCheckout={orderCheckout} onPay={orderPay} />}
       {visibleSections.coffee && <Coffee menu={bootstrap.coffeeMenu || COFFEE} />}
       {visibleSections.rvBooking && (
@@ -2538,6 +2545,18 @@ const App = () => {
 // until its edge, then the next gesture moves on. The site map keeps its own
 // wheel zoom, and form fields keep their keys.
 const SCREEN_SELECTOR = '#root > header, #root > section, #root > .today-screen, #root > footer';
+// True when something under the pointer (the booking panel, a list) can still scroll in that direction.
+const innerCanScroll = (target, dy) => {
+  for (let el = target instanceof Element ? target : null; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    if (el.matches?.('textarea, select')) return true;
+    const oy = getComputedStyle(el).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+      if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
+    }
+  }
+  return false;
+};
+
 const useSectionPager = () => {
   useEffect(() => {
     const html = document.documentElement;
@@ -2552,6 +2571,33 @@ const useSectionPager = () => {
     const resize = 'ResizeObserver' in window ? new ResizeObserver(sizeToday) : null;
     if (today) { sizeToday(); resize?.observe(today); }
     const blocked = () => document.body.style.overflow === 'hidden' || document.querySelector('.mmenu.open, .mmenu[aria-hidden="false"]');
+    // Our own glide between sections. The browser's smooth scroll fights scroll-snap (it can stall or
+    // snap back, which felt like being locked), so snapping is paused while the glide runs.
+    let glideRaf = 0;
+    const glide = (to) => {
+      cancelAnimationFrame(glideRaf);
+      const from = window.scrollY;
+      const dist = to - from;
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      html.style.scrollSnapType = 'none';
+      html.style.scrollBehavior = 'auto';
+      const done = () => { html.style.scrollSnapType = ''; html.style.scrollBehavior = ''; };
+      if (reduce) { window.scrollTo(0, to); done(); return; }
+      const dur = Math.min(700, Math.max(380, Math.abs(dist) * 0.6));
+      const t0 = performance.now();
+      const ease = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      let finished = false;
+      const finish = () => { if (finished) return; finished = true; cancelAnimationFrame(glideRaf); window.scrollTo(0, to); done(); };
+      const frame = (now) => {
+        if (finished) return;
+        const t = Math.min(1, (now - t0) / dur);
+        window.scrollTo(0, from + dist * ease(t));
+        if (t < 1) glideRaf = requestAnimationFrame(frame); else finish();
+      };
+      glideRaf = requestAnimationFrame(frame);
+      // If frames stall (background tab, busy page), still land on the section.
+      window.setTimeout(finish, dur + 150);
+    };
     // Returns true when it moved the page (so the caller cancels the native scroll).
     const step = (dir) => {
       const list = screens();
@@ -2564,22 +2610,25 @@ const useSectionPager = () => {
       let i = 0;
       tops.forEach((t, k) => { if (t <= y + 2) i = k; });
       const top = tops[i];
-      const bottom = top + list[i].offsetHeight;
+      // A section ends where the next one starts (offsetHeight can overshoot with overlapping content).
+      const bottom = i + 1 < list.length ? tops[i + 1] : Math.max(top + list[i].offsetHeight, max + vh);
+      const near = vh * 0.25;
       const go = (target) => {
         const to = Math.max(0, Math.min(Math.round(target), max));
         if (Math.abs(to - y) < 2) return false;
-        window.scrollTo({ top: to, behavior: 'smooth' });
+        glide(to);
         return true;
       };
       if (dir > 0) {
-        // A section taller than the screen: show the rest of it first.
-        if (y + vh < bottom - 2) return go(Math.min(y + vh * 0.85, bottom - vh));
-        return i + 1 < list.length ? go(tops[i + 1]) : false;
+        // A section taller than the screen: show the rest of it first (no tiny leftover steps).
+        if (y + vh < bottom - near) { const t = y + vh * 0.85; return go(bottom - vh - t < near ? bottom - vh : t); }
+        return i + 1 < list.length ? go(tops[i + 1]) : go(max);
       }
-      if (y > top + 2) return go(Math.max(y - vh * 0.85, top));
+      if (y > top + near) { const t = y - vh * 0.85; return go(t - top < near ? top : t); }
+      if (y > top + 2) return go(top);
       if (i === 0) return false;
-      const prev = list[i - 1];
-      return go(prev.offsetHeight > vh + 2 ? tops[i - 1] + prev.offsetHeight - vh : tops[i - 1]);
+      // Land on the last screen of the previous section.
+      return go(Math.max(tops[i - 1], top - vh));
     };
     // One swipe = one page. A swipe is a run of wheel events less than 180ms apart (trackpad momentum
     // included). Once it has paged, the rest of the run is swallowed so the browser's own scroll and
@@ -2592,7 +2641,8 @@ const useSectionPager = () => {
       lastEvent = now;
       if (!sameGesture) gesturePaged = false;
       if (e.ctrlKey || blocked()) return;
-      if (e.target.closest?.('.siteplan, .book-form, textarea, select, [data-own-scroll]')) return;
+      if ((e.ctrlKey || e.metaKey) && e.target.closest?.('.siteplan')) return;
+      if (innerCanScroll(e.target, e.deltaY)) return;
       if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) { if (gesturePaged) e.preventDefault(); return; }
       if (now < lockedUntil || gesturePaged) {
         e.preventDefault();

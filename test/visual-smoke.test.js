@@ -43,7 +43,7 @@ test('public page keeps responsive shell, assets, and Instagram embed contract',
   assert.doesNotMatch(indexHtml, /babel\.min\.js|text\/babel|react\.development\.js|react-dom\.development\.js/);
 
   assert.match(appJsx, /\/public\/bootstrap/);
-  assert.match(appJsx, /const Instagram = \(\{ settings = \{\} \}\) =>/);
+  assert.match(appJsx, /const Instagram = \(\{ settings = \{\}, loaded = true \}\) =>/);
   assert.match(appJsx, /id="instagram"/);
   assert.doesNotMatch(appJsx, /title="Midway Instagram profile"/);
   assert.doesNotMatch(appJsx, /\/embed\/captioned/);
