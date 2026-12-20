@@ -2426,8 +2426,8 @@ const Foot = ({ visible = {}, phone = '', address = '', instagramUrl = '' }) => 
 );
 
 // ─── App ─────────────────────────────────────────────────────────────────
-const App = () => {
-  const [bootstrap, setBootstrap] = useState(emptyBootstrap);
+const App = ({ initialBootstrap = null } = {}) => {
+  const [bootstrap, setBootstrap] = useState(() => (initialBootstrap ? normalizeBootstrap(initialBootstrap) : emptyBootstrap));
   const [availabilityIds, setAvailabilityIds] = useState(null);
   const sites = useMemo(() => {
     const ids = availabilityIds ? new Set(availabilityIds) : null;
@@ -2745,4 +2745,22 @@ function fileToDataUrl(file) {
   });
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+export { App };
+
+// In the browser, mount the app. The build also imports this file in Node to
+// pre-render the homepage HTML for crawlers; there it must not mount.
+// The pre-rendered page also carries the data it was built from, so the first
+// browser render matches the HTML already on screen (no flash of empty cards).
+// Live data is still fetched right after mount.
+function readPrerenderedBootstrap() {
+  try {
+    const el = document.getElementById('midway-bootstrap');
+    return el ? JSON.parse(el.textContent) : null;
+  } catch {
+    return null;
+  }
+}
+
+if (!globalThis.__MIDWAY_PRERENDER__) {
+  createRoot(document.getElementById('root')).render(<App initialBootstrap={readPrerenderedBootstrap()} />);
+}
