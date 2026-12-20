@@ -15,7 +15,7 @@
     },
     {
       "path": "/api/cron/google-hours-sync",
-      "schedule": "15 */6 * * *"
+      "schedule": "15 11 * * *"
     }
   ],
   "builds": [

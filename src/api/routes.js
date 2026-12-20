@@ -449,7 +449,8 @@ export function createApiRouter({
       } catch (error) {
         console.warn('[SiteContent] Unavailable for bootstrap:', error.message);
       }
-      res.json({ ok: true, data: content ? { ...bootstrap, ...content } : bootstrap });
+      const hoursUpdatedAt = resolvedStore.hoursUpdatedAt?.() || null;
+      res.json({ ok: true, data: { ...bootstrap, ...(content || {}), hoursUpdatedAt } });
     } catch (error) {
       res.status(502).json(apiError('PUBLIC_BOOTSTRAP_UNAVAILABLE', error.message));
     }

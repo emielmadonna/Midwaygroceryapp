@@ -140,6 +140,8 @@ export function createMidwayHarness({
     if (!resolvedSupabase) return [];
     try {
       const rows = await loadStoreHours(resolvedSupabase);
+      const stamps = rows.map(row => row.updated_at).filter(Boolean).sort();
+      if (stamps.length) state.hoursUpdatedAt = stamps[stamps.length - 1];
       return rows.map(row => normalizeHourRow(row)).filter(Boolean);
     } catch (error) {
       console.warn('[Hours] Failed to load store_hours:', error.message);
@@ -337,6 +339,9 @@ export function createMidwayHarness({
     async getBooking(bookingCode) {
       return resolvedBookingStore.getBooking(bookingCode);
     },
+    hoursUpdatedAt() {
+      return state.hoursUpdatedAt || null;
+    },
     async listStoreHours() {
       const persisted = await safeLoadStoreHours();
       const source = persisted.length ? persisted : state.hours;
@@ -354,6 +359,7 @@ export function createMidwayHarness({
         await upsertStoreHours(resolvedSupabase, normalized);
       }
       state.hours = normalized;
+      state.hoursUpdatedAt = new Date().toISOString();
       return mergeHoursWithDefaults(normalized);
     },
     async recordDriverLicenseUpload(input) {

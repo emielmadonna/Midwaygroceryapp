@@ -64,7 +64,7 @@ test('public page keeps responsive shell, assets, and Instagram embed contract',
   assert.match(appJsx, /const BookingAgreementPanel =/);
   assert.match(appJsx, /Campground <em>agreement\.<\/em>/);
   assert.match(appJsx, /I agree to quiet hours from 10:00 PM to 8:00 AM\./);
-  assert.match(appJsx, /\['agreement', 'Rules'\]/);
+  assert.match(appJsx, /const STEPS = \['dates', 'setup', 'review', 'guest', 'rules', 'pay'\]/);
   assert.match(appJsx, /GOOGLE_MAPS_EMBED_KEY/);
   assert.match(appJsx, /GOOGLE_MAPS_SHARE_EMBED_SRC/);
   assert.match(appJsx, /mapEmbedHref/);
@@ -80,7 +80,7 @@ test('public page keeps responsive shell, assets, and Instagram embed contract',
   assert.match(appJsx, /addEventListener\('wheel',\s*onWheel,\s*\{\s*passive:\s*false\s*\}\)/);
   assert.doesNotMatch(appJsx, /onWheel=\{onWheel\}/);
   assert.match(appJsx, /onPointerDown=\{onPointerDown\}/);
-  assert.doesNotMatch(appJsx, /className="map-zoom"/);
+  assert.match(appJsx, /className="map-zoom"/);
   assert.doesNotMatch(appJsx, /synthetic-card-token|DEFAULT_SITES|RESERVATION_KEY/);
 
   await assertAssetExists('src/midway.jsx');
@@ -100,7 +100,7 @@ test('public page keeps responsive shell, assets, and Instagram embed contract',
   assert.match(styles, /\.map iframe\s*\{[\s\S]*display:\s*block;/);
   assert.doesNotMatch(styles, /\.map-fallback\s*\{/);
   assert.match(styles, /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*\.map\s*\{[\s\S]*min-height:\s*320px;/);
-  assert.doesNotMatch(styles, /\.map-zoom\s*\{/);
+  assert.match(styles, /\.map-zoom\s*\{/);
   assert.match(styles, /@media\s*\(max-width:\s*920px\)\s*\{[\s\S]*\.nav-links\s*\{\s*display:\s*none;/);
   assert.match(styles, /@media\s*\(max-width:\s*920px\)\s*\{[\s\S]*\.instagram-gallery\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(styles, /@media\s*\(max-width:\s*920px\)\s*\{[\s\S]*\.nav-actions\s*\{\s*display:\s*flex;\s*gap:\s*8px;/);

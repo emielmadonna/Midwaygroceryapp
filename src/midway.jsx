@@ -331,111 +331,141 @@ const useReveal = () => {
 };
 
 // ─── Nav ──────────────────────────────────────────────────────────────────
-const Nav = ({ visible = {}, phone = '', address = '' }) => {
+const RING_C = 2 * Math.PI * 9;
+const NavRing = ({ open = 0, total = 0 }) => {
+  const [offset, setOffset] = useState(RING_C);
+  const ratio = total ? open / total : 0;
+  useEffect(() => {
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setOffset(ratio >= 1 ? 0 : RING_C * (1 - ratio))));
+    return () => cancelAnimationFrame(id);
+  }, [ratio]);
+  const color = ratio > 0.5 ? '#7BD88F' : ratio > 0.15 ? '#F2C14E' : '#E4483B';
+  return (
+    <svg className="nav-ring" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="rgba(241,240,235,.18)" strokeWidth="3.5" />
+      <circle className="nav-ring-arc" cx="12" cy="12" r="9" fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="butt"
+        strokeDasharray={ratio >= 1 && offset === 0 ? 'none' : RING_C} strokeDashoffset={offset} transform="rotate(-90 12 12)"
+        style={{ transition: 'stroke-dashoffset 1.1s cubic-bezier(.22,.7,.25,1)' }} />
+    </svg>
+  );
+};
+
+const Nav = ({ visible = {}, phone = '', address = '', openSites = 0, totalSites = 0 }) => {
   const [scrolled, setScrolled] = useState(false);
+  const [menu, setMenu] = useState(false);
   useEffect(() => {
     const f = () => setScrolled(window.scrollY > 40);
     window.addEventListener('scroll', f, { passive: true }); f();
     return () => window.removeEventListener('scroll', f);
   }, []);
+  useEffect(() => {
+    document.body.style.overflow = menu ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [menu]);
+  const closeMenu = () => setMenu(false);
   return (
-    <nav className={`nav${scrolled ? ' scrolled' : ''}`}>
-      <a href="#top" aria-label="Midway home" className="nav-brand">
-        <img src="/assets/midway-logo.png" alt="Midway Gas & Grocery" className="nav-logo" />
-        <span className="nav-brand-sub">Plain, Washington</span>
-      </a>
-      <div className="nav-links">
-        <a href="#today">Today</a>
-        {visible.products && <a href="#order">Order Ahead</a>}
-        {visible.coffee && <a href="#coffee">Coffee</a>}
-        {visible.rvBooking && <a href="#stay">RV Sites</a>}
-        {visible.events && <a href="#events">Events</a>}
-        {visible.liveCam && <a href="#live">Live Cam</a>}
-        {visible.instagram && <a href="#instagram">Instagram</a>}
-        <a href="#find">Find Us</a>
+    <>
+      <nav className={`nav${scrolled ? ' scrolled' : ''}`}>
+        <a href="#top" aria-label="Midway home" className="nav-brand">
+          <img src="/assets/midway-logo.png" alt="Midway Gas & Grocery" className="nav-logo" />
+          <span className="nav-brand-sub">Plain, Washington</span>
+        </a>
+        <div className="nav-links">
+          <a href="#today">Today</a>
+          {visible.products && <a href="#order">Order Ahead</a>}
+          {visible.coffee && <a href="#coffee">Coffee</a>}
+          {visible.rvBooking && <a href="#stay">RV Sites</a>}
+          {visible.events && <a href="#events">Events</a>}
+          {visible.liveCam && <a href="#live">Live Cam</a>}
+          <a href="#find">Find Us</a>
+        </div>
+        <div className="nav-actions">
+          {phone && <a href={telHref(phone)} className="nav-action">Call</a>}
+          {address && <a href={directionsHref(address)} target="_blank" rel="noreferrer" className="nav-action">Directions</a>}
+          {visible.rvBooking && (
+            <a href="#stay" className="nav-cta" aria-label={totalSites ? `${openSites} of ${totalSites} sites open — book a site` : 'Book a site'}>
+              <NavRing open={openSites} total={totalSites} /><span className="nav-sep">·</span> Book Site <span className="arr">→</span>
+            </a>
+          )}
+          <button type="button" className="nav-menu-btn" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}><span /><span /></button>
+        </div>
+      </nav>
+      <div className={`mmenu${menu ? ' open' : ''}`} aria-hidden={!menu}>
+        <div className="mmenu-top">
+          <img src="/assets/midway-logo.png" alt="Midway Gas & Grocery" className="mmenu-logo" />
+          <button type="button" className="mmenu-x" aria-label="Close menu" onClick={closeMenu}>✕</button>
+        </div>
+        <nav className="mmenu-links">
+          <a href="#today" onClick={closeMenu}>Today</a>
+          {visible.rvBooking && <a href="#stay" onClick={closeMenu}>RV &amp; tent sites</a>}
+          {visible.liveCam && <a href="#live" onClick={closeMenu}>Live cam</a>}
+          <a href="#find" onClick={closeMenu}>Find us</a>
+          {visible.rvBooking && <a href="#manage" onClick={closeMenu}>Manage booking</a>}
+        </nav>
+        <div className="mmenu-acts">
+          {phone && <a href={telHref(phone)} onClick={closeMenu}>Call the store</a>}
+          {address && <a href={directionsHref(address)} target="_blank" rel="noreferrer" onClick={closeMenu}>Directions</a>}
+        </div>
+        {visible.rvBooking && <a className="mmenu-book" href="#stay" onClick={closeMenu}>Book a site →</a>}
       </div>
-      <div className="nav-actions">
-        {phone && <a href={telHref(phone)} className="nav-action">Call</a>}
-        {address && <a href={directionsHref(address)} target="_blank" rel="noreferrer" className="nav-action">Directions</a>}
-        {visible.rvBooking && <a href="#stay" className="nav-cta"><span className="dot" /> Book Site <span className="arr">→</span></a>}
-      </div>
-    </nav>
+    </>
   );
 };
 
 // ─── Hero ─────────────────────────────────────────────────────────────────
-const Hero = ({ flags = {}, hours = [], specialHours = [], heroImage = null, copy = {}, fuel = null }) => {
-  const today = todayHour(hours, specialHours);
-  const openNow = isOpenNow(today);
-  const statusLabel = today?.closed
-    ? `Closed today${today.note ? ` · ${today.note}` : ''}`
-    : today
-      ? `${openNow ? 'Open now' : 'Store hours'} · ${hourLabel(today)}${today.special && today.note ? ` (${today.note})` : ''}`
-      : 'Store hours vary';
-  const fuelText = fuelPhrase(fuel);
-  const allDay = fuel?.open24h !== false;
-  return (
-    <header id="top" className="hero hero-redesign">
-      <img
-        className="hero-bg"
-        src={heroImage?.url || '/images/store-snow.jpg'}
-        srcSet={heroImage?.url ? undefined : '/images/store-snow-1200.jpg 1200w, /images/store-snow.jpg 2000w'}
-        sizes="100vw"
-        alt={heroImage?.alt || 'Midway Gas & Grocery lit up on a snowy evening in Plain, Washington'}
-      />
-      <div className="hero-shade" aria-hidden="true" />
-      <div className="hero-copy">
-        <div className="hero-status">
-          <a className={`hero-status-open${openNow ? '' : ' is-closed'}`} href="#find" title="See our full hours"><i /> {statusLabel}</a>
-          <span className="hero-status-sep">/</span>
-          <span className="hero-status-gas">{fuelText}{allDay ? ' 24/7' : ''}</span>
-        </div>
-        <h1 className="hero-headline">{copy.heroHeadline || 'Gas, coffee, ice cream, and the essentials.'}</h1>
-        <p className="hero-lede">{copy.heroLede || `Your stop on Chiwawa Loop Road for ${allDay ? '24/7 ' : ''}${fuelText.toLowerCase()} fuel, espresso and soft serve, real groceries, and full-hookup campsites — in Plain, Washington.`}</p>
-        <div className="hero-actions">
-          {flags.rvBooking && <a href="#stay" className="hero-link hero-primary">Book a site <span>→</span></a>}
-          {flags.products && <a href="#order" className="hero-link hero-secondary">Order this week</a>}
-        </div>
+const Hero = ({ flags = {}, heroImage = null, copy = {} }) => (
+  <header id="top" className="hero hero-redesign">
+    <img
+      className="hero-bg"
+      src={heroImage?.url || '/images/store-snow.jpg'}
+      srcSet={heroImage?.url ? undefined : '/images/store-snow-1200.jpg 1200w, /images/store-snow.jpg 2000w'}
+      sizes="100vw"
+      alt={heroImage?.alt || 'Midway Gas & Grocery lit up on a snowy evening in Plain, Washington'}
+    />
+    <div className="hero-shade" aria-hidden="true" />
+    <div className="hero-copy">
+      <h1 className="hero-headline">{copy.heroHeadline || 'Gas, coffee, ice cream, and the essentials.'}</h1>
+      <p className="hero-lede">{copy.heroLede || '24/7 fuel, espresso, soft serve and full-hookup campsites in Plain, Washington.'}</p>
+      <div className="hero-actions">
+        {flags.rvBooking && <a href="#stay" className="hero-link hero-primary">Book a site <span>→</span></a>}
+        {flags.products && <a href="#order" className="hero-link hero-secondary">Order this week</a>}
       </div>
-    </header>
-  );
-};
+    </div>
+  </header>
+);
 
-// ─── Live ticker ──────────────────────────────────────────────────────────
-const Ticker = ({ onJumpStay, sites, bootstrap }) => {
-  const openCount = sites.filter(s => !s.taken).length;
-  const fuel = bootstrap.fuelPrices || [];
+const updatedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+
+// ─── Today cards ──────────────────────────────────────────────────────────
+const TodayCards = ({ sites, bootstrap }) => {
   const today = todayHour(bootstrap.hours || [], bootstrap.specialHours || []);
-  const hasFuel = Boolean(bootstrap.featureFlags?.fuel && fuel.length);
-  const hasRvBooking = Boolean(bootstrap.featureFlags?.rvBooking && sites.length);
-  const nonEthanol = fuel.find(p => p.type === 'unleaded') || fuel[0];
+  const open = sites.filter(s => !s.taken).length;
+  const total = sites.length;
+  const updated = updatedLabel(bootstrap.hoursUpdatedAt);
+  const allDay = bootstrap.fuel?.open24h !== false;
   return (
-    <section id="today" className="ticker today-strip">
-      {today && (
-        <a className="today-hours-link" href="#find" title="See our full hours">
-          <div className="l">Store today</div>
-          <div className="v">{compactHour(today)}</div>
-          <div className="s">{today.closed ? `Closed today${today.note ? ` · ${today.note}` : ''}` : `${hourLabel(today)}${today.note ? ` · ${today.note}` : ''}`}</div>
-        </a>
-      )}
-      <div className="gas">
-        <div className="l">{fuelPhrase(bootstrap.fuel)}</div>
-        <div className="v accent">{bootstrap.fuel?.open24h === false ? 'Fuel' : '24/7'}</div>
-        <div className="s">{bootstrap.fuel?.note || 'Pay at the pump, any hour'}</div>
+    <section id="today" className="today-cards">
+      <a className="tc" href="#find" title="See our full hours">
+        <div className="tc-l">Store today <span className="tc-go">→</span></div>
+        <div className="tc-v">{compactHour(today)}</div>
+        <div className="tc-s">
+          {today?.closed ? `Closed today${today.note ? ` · ${today.note}` : ''}` : hourLabel(today).replace(' - ', ' – ')}
+          {!today?.closed && today?.note ? ` · ${today.note}` : ''}
+          {updated ? ` · updated ${updated}` : ''}
+        </div>
+      </a>
+      <div className="tc tc-fuel">
+        <div className="tc-l">Fuel</div>
+        <div className="tc-v"><em>{allDay ? '24/7' : 'Fuel'}</em></div>
+        <div className="tc-s">Unleaded, Non-Eth 91 &amp; Diesel. Pay at the pump, any hour.</div>
       </div>
-      {hasFuel && nonEthanol && (
-        <div>
-          <div className="l">{nonEthanol.label}</div>
-          <div className="v">${nonEthanol.price.toFixed(2)}<small>/gal</small></div>
-          <div className="s">Live store price</div>
-        </div>
-      )}
-      {hasRvBooking && (
-        <div className="open" onClick={onJumpStay}>
-          <div className="l">Camp sites open</div>
-          <div className="v">{openCount}<small>/{sites.length}</small></div>
-          <div className="s">Tap to book →</div>
-        </div>
+      {bootstrap.featureFlags?.rvBooking && total > 0 && (
+        <a className="tc tc-camp" href="#stay">
+          <div className="tc-l">Camp sites open <span className="tc-go">→</span></div>
+          <div className="tc-v"><span className="avail-n2">{open}</span><small>/<span className="avail-t">{total}</span></small></div>
+          <div className="tc-bar"><i style={{ width: `${(open / total) * 100}%` }} /></div>
+          <div className="tc-s">Full hookups &amp; tent sites. Tap to pick one.</div>
+        </a>
       )}
     </section>
   );
@@ -821,6 +851,11 @@ const SitePlan = ({ sel, setSel, sites }) => {
   useEffect(() => {
     const sitePlan = sitePlanRef.current;
     if (!sitePlan) return undefined;
+    // Phones start zoomed in on the campground loop instead of the whole lot.
+    if (sitePlan.clientWidth < 600) {
+      const z = 1.5;
+      viewRef.current = clampView(z, 640 - 640 * z, 440 - 440 * z);
+    }
     applyTransform();
     sitePlan.addEventListener('wheel', onWheel, { passive: false });
     return () => {
@@ -829,6 +864,7 @@ const SitePlan = ({ sel, setSel, sites }) => {
     };
   }, []);
   const onPointerDown = (event) => {
+    if (event.target.closest?.('.map-zoom, .legend')) return;
     draggedRef.current = false;
     movedRef.current = false;
     pointersRef.current.set(event.pointerId, {
@@ -1035,6 +1071,11 @@ const SitePlan = ({ sel, setSel, sites }) => {
         <div className="l"><i className="full" /> Full hookup (W/E/S)</div>
         <div className="l"><i className="partial" /> Water + electric</div>
         <div className="l"><i className="elec" /> Electric only</div>
+      </div>
+      <div className="map-zoom">
+        <button type="button" aria-label="Zoom in" onClick={() => { const v = viewRef.current; const z = clamp(v.zoom * 1.4, 1, 4); setView(z, 600 - (600 - v.x) * (z / v.zoom), 400 - (400 - v.y) * (z / v.zoom)); }}>+</button>
+        <button type="button" aria-label="Zoom out" onClick={() => { const v = viewRef.current; const z = clamp(v.zoom / 1.4, 1, 4); setView(z, 600 - (600 - v.x) * (z / v.zoom), 400 - (400 - v.y) * (z / v.zoom)); }}>−</button>
+        <button type="button" aria-label="Show whole map" onClick={() => setView(1, 0, 0)}>⤢</button>
       </div>
       <div className="siteplan-hint" aria-hidden="true">
         <span className="siteplan-hint-ic">⤢</span> Scroll to zoom · drag to pan
@@ -1250,415 +1291,619 @@ const formatSiteList = (sites = []) => sites
   .map(site => site.type === 'tent' ? site.siteNumber : `Site No. ${String(site.siteNumber || site.id || '').padStart(2,'0')}`)
   .join(', ');
 
-const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverLicenseUpload, onReleaseHold, onDateRangeChange }) => {
+// ─── Booking: map + one panel (site info → one question per screen → pay), and
+// managing an existing booking happens in the same panel. ─────────────────
+const SITE_TYPE_INFO = {
+  full: { t: 'Full hookup RV pad', c: '#BFDBFE', f: ['water', 'elec', 'sewer'], n: 'Right behind the store: coffee, fuel, ice and firewood a short walk away.' },
+  partial: { t: 'Water + electric RV pad', c: '#FDE68A', f: ['water', 'elec'], n: 'Water and power at the pad, steps from the store.' },
+  electric: { t: 'Electric-only RV pad', c: '#FECACA', f: ['elec'], n: 'Power at the pad, steps from the store.' },
+  tent: { t: 'Walk-in tent site', c: '#C5C3A2', f: [], n: 'On the center island, steps from coffee, fuel, ice and firewood.' },
+};
+const siteTypeKey = site => (site?.type === 'tent' ? 'tent' : site?.hookup === 'partial' ? 'partial' : site?.hookup === 'full' ? 'full' : 'electric');
+const siteName = site => (site?.type === 'tent' ? String(site.siteNumber) : String(site?.siteNumber ?? '').padStart(2, '0'));
+const siteLong = site => `${site?.type === 'tent' ? 'Tent site' : 'Site'} ${siteName(site)}`;
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseDay = s => new Date(`${s}T12:00:00`);
+const longDay = s => (s ? parseDay(s).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : 'Pick a date');
+const shortDay = s => parseDay(s).toLocaleDateString([], { month: 'short', day: 'numeric' });
+const nightsBetween = (a, b) => (a && b ? Math.max(0, Math.round((parseDay(b) - parseDay(a)) / 864e5)) : 0);
+const RIGS = ['Tent', 'Van / Truck', 'Trailer', 'Class C', 'Class A', 'Fifth Wheel'];
+const RIG_VALUE = { Trailer: 'Travel Trailer' };
+
+const RangeCalendar = ({ start, end, onPick, picking, setPicking, rowClass = 'rng' }) => {
+  const [view, setView] = useState(() => { const d = parseDay(start || isoDay(new Date())); d.setDate(1); return d; });
+  const todayIso = isoDay(new Date());
+  const y = view.getFullYear();
+  const m = view.getMonth();
+  const lead = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < lead; i += 1) cells.push(<span key={`p${i}`} className="cal-pad" />);
+  for (let d = 1; d <= days; d += 1) {
+    const s = isoDay(new Date(y, m, d, 12));
+    const c = ['cal-d'];
+    if (s < todayIso) c.push('past');
+    if (s === todayIso) c.push('today');
+    if (s === start) c.push('start');
+    if (end && s === end) c.push('end');
+    if (end && s > start && s < end) c.push('mid');
+    cells.push(
+      <button key={s} type="button" className={c.join(' ')} disabled={s < todayIso} onClick={() => {
+        if (picking === 'arrive' || !start || s <= start) { onPick(s, ''); setPicking('depart'); } else { onPick(start, s); setPicking('arrive'); }
+      }}>{d}</button>,
+    );
+  }
+  const move = delta => setView(v => { const n = new Date(v); n.setMonth(n.getMonth() + delta); return n; });
+  return (
+    <>
+      <div className={`${rowClass}-row`}>
+        <button type="button" className={`${rowClass}${picking === 'arrive' ? ' on' : ''}`} onClick={() => setPicking('arrive')}><small>Arrive</small><b>{longDay(start)}</b></button>
+        <span className={`${rowClass}-arrow`}>→</span>
+        <button type="button" className={`${rowClass}${picking === 'depart' ? ' on' : ''}`} onClick={() => setPicking('depart')}><small>Leave</small><b>{longDay(end)}</b></button>
+      </div>
+      <div className="cal" aria-label="Pick your dates">
+        <div className="cal-head">
+          <button type="button" className="cal-nav" aria-label="Previous month" onClick={() => move(-1)}>‹</button>
+          <strong className="cal-title">{view.toLocaleDateString([], { month: 'long', year: 'numeric' })}</strong>
+          <button type="button" className="cal-nav" aria-label="Next month" onClick={() => move(1)}>›</button>
+        </div>
+        <div className="cal-dow">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i}>{d}</span>)}</div>
+        <div className="cal-grid">{cells}</div>
+      </div>
+    </>
+  );
+};
+
+const Stepper = ({ value, min, max, onChange, label }) => (
+  <div className="stepper">
+    <button type="button" aria-label={`Fewer ${label}`} onClick={() => onChange(clamp(value - 1, min, max))}>−</button>
+    <output>{value}</output>
+    <button type="button" aria-label={`More ${label}`} onClick={() => onChange(clamp(value + 1, min, max))}>+</button>
+  </div>
+);
+
+const CHECK_ICON = <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
+const SupplementPayForm = ({ bookingCode, diffCents, checkoutConfig, onPaid, onCancel }) => {
+  const [card, setCard] = useState(null);
+  const [status, setStatus] = useState('Loading secure payment form…');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const containerId = `sq-card-edit-${bookingCode}`;
+  useEffect(() => {
+    let mounted = true;
+    let mountedCard = null;
+    (async () => {
+      try {
+        if (checkoutConfig?.mode !== 'web-payments') { setStatus(''); setError('Payment is unavailable right now. Call the store to make this change.'); return; }
+        const square = await loadSquareSdk(checkoutConfig.environment);
+        const payments = square.payments(checkoutConfig.applicationId, checkoutConfig.locationId);
+        mountedCard = await payments.card();
+        await mountedCard.attach(`#${containerId}`);
+        if (mounted) { setCard(mountedCard); setStatus(''); }
+      } catch (err) {
+        if (mounted) setError(err.message || 'Payment form unavailable.');
+      }
+    })();
+    return () => { mounted = false; mountedCard?.destroy?.(); };
+  }, []);
+  const pay = async () => {
+    setError(''); setBusy(true);
+    try {
+      const result = await card.tokenize();
+      if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined.');
+      await onPaid({ sourceId: result.token, idempotencyKey: createPaymentIdempotencyKey(bookingCode, 'edit') });
+    } catch (err) {
+      setError(err.message || 'Payment failed. Please try again.');
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-bg" onClick={onCancel}>
+      <div className="modal payment-modal" onClick={e => e.stopPropagation()}>
+        <button className="x" type="button" onClick={onCancel}>Close</button>
+        <h3>Pay <em>the difference.</em></h3>
+        <p>This change adds <strong>{moneyExact(diffCents)}</strong>.</p>
+        <div id={containerId} className="square-card-host" />
+        {status && <div className="reserve-note">{status}</div>}
+        {error && <div className="reserve-note" style={{ color: 'var(--oxide)' }}>{error}</div>}
+        <button className="payment-submit" type="button" onClick={pay} disabled={busy || !card}>{busy ? 'Processing…' : `Pay ${moneyExact(diffCents)}`}</button>
+      </div>
+    </div>
+  );
+};
+
+const ManageAction = ({ icon, title, sub, onClick, danger }) => (
+  <button type="button" className={`mb-act ${danger ? 'danger' : ''}`} onClick={onClick}>
+    <span className="mb-act-ic">{icon}</span>
+    <span className="mb-act-t"><b>{title}</b><small>{sub}</small></span>
+    <span className="mb-act-go">›</span>
+  </button>
+);
+
+// Manage an existing booking: phone → email → your stay → change/cancel.
+const ManageFlow = ({ sites, address, phone: storePhone, onClose, onSwitchSite, switchTarget, onChanged }) => {
+  const [v, setV] = useState('phone');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [bookings, setBookings] = useState([]);
+  const [booking, setBooking] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [dates, setDates] = useState({ a: '', b: '' });
+  const [picking, setPicking] = useState('arrive');
+  const [people, setPeople] = useState(2);
+  const [cars, setCars] = useState(1);
+  const [preview, setPreview] = useState(null);
+  const [pay, setPay] = useState(null);
+  const [pendingPatch, setPendingPatch] = useState(null);
+  const [cancelResult, setCancelResult] = useState(null);
+  const go = next => { setError(''); setV(next); };
+
+  const siteLabel = b => (b?.rvSiteIds || [b?.rvSiteId]).filter(Boolean).map(id => {
+    const s = sites.find(x => x.id === id);
+    return s ? siteLong(s) : id;
+  }).join(', ');
+  const siteKind = b => {
+    const s = sites.find(x => x.id === (b?.rvSiteIds?.[0] || b?.rvSiteId));
+    return s ? SITE_TYPE_INFO[siteTypeKey(s)].t : 'Camp site';
+  };
+
+  const find = async () => {
+    setBusy(true); setError('');
+    try {
+      const list = await api('/bookings/lookup', { method: 'POST', body: JSON.stringify({ phone, email }) });
+      const live = (list || []).filter(b => !['canceled', 'expired', 'refunded'].includes(b.status));
+      if (!live.length) throw new Error('No upcoming booking matches that phone and email.');
+      setBookings(live);
+      openBooking(live[0]);
+    } catch (err) {
+      setError(err.message || 'Could not find your booking.');
+    } finally { setBusy(false); }
+  };
+  const openBooking = b => {
+    setBooking(b);
+    setDates({ a: b.startDate, b: b.endDate });
+    setPeople(b.guests || 1);
+    setCars(b.vehicles || 1);
+    go('booking');
+  };
+
+  const edit = async (patch, extra = {}) => {
+    setBusy(true); setError('');
+    try {
+      const res = await fetch(`${API_ROOT}/bookings/${encodeURIComponent(booking.bookingCode)}/edit`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, email, ...patch, ...extra }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 402 && body?.data?.diffCents) { setPendingPatch(patch); setPay({ diffCents: body.data.diffCents, checkoutConfig: body.data.checkoutConfig }); return; }
+      if (!res.ok || body.ok === false) throw new Error(body?.error?.message || 'Could not save that change.');
+      if (patch.preview) { setPreview(body.data); return; }
+      setBooking(body.data.booking);
+      setPay(null); setPendingPatch(null); setPreview(null);
+      onChanged?.();
+      go('saved');
+    } catch (err) {
+      setError(err.message || 'Could not save that change.');
+    } finally { setBusy(false); }
+  };
+
+  // Price the new dates as soon as both are picked.
+  useEffect(() => {
+    setPreview(null);
+    if (v !== 'dates' || !booking || !dates.a || !dates.b || (dates.a === booking.startDate && dates.b === booking.endDate)) return;
+    edit({ startDate: dates.a, endDate: dates.b, preview: true });
+  }, [v, dates.a, dates.b]);
+
+  // "Switch site": the guest picks a pad on the map, then confirms here.
+  useEffect(() => {
+    if (switchTarget && booking) go('site-confirm');
+  }, [switchTarget?.id]);
+
+  const cancel = async () => {
+    setBusy(true); setError('');
+    try {
+      const data = await api(`/bookings/${encodeURIComponent(booking.bookingCode)}/cancel`, { method: 'POST', body: JSON.stringify({ phone, email }) });
+      setCancelResult(data);
+      onChanged?.();
+      go('cancelled');
+    } catch (err) {
+      setError(err.message || 'Could not cancel. Please call the store.');
+    } finally { setBusy(false); }
+  };
+
+  const n = nightsBetween(dates.a, dates.b);
+  const daysOut = booking ? Math.floor((parseDay(booking.startDate) - new Date()) / 86400000) : 0;
+  const refundLine = daysOut >= 30 ? 'You get a full refund.' : daysOut >= 14 ? 'You get a 50% refund (arrival is 14–30 days out).' : 'Arrival is within 14 days, so no refund applies.';
+  const back = <div className="sp-head"><button type="button" className="sp-back" onClick={() => go('booking')}>‹ Your stay</button></div>;
+  const err = error && <p className="q-help" style={{ color: 'var(--oxide)' }}>{error}</p>;
+
+  return (
+    <div className="sp-manage">
+      {v === 'phone' && (
+        <section className="mq">
+          <div className="sp-head"><button type="button" className="sp-back" onClick={onClose}>‹ Back to the map</button></div>
+          <h3>Find your booking</h3>
+          <p className="q-help">Enter the phone number you booked with.</p>
+          <input className="q-in mb-in" type="tel" autoComplete="tel" placeholder="Phone number" value={phone} onChange={e => setPhone(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && phone.replace(/\D/g, '').length >= 7) go('email'); }} />
+          <button className="wiz-next" type="button" disabled={phone.replace(/\D/g, '').length < 7} onClick={() => go('email')}>Next</button>
+        </section>
+      )}
+      {v === 'email' && (
+        <section className="mq">
+          <div className="sp-head"><button type="button" className="sp-back" onClick={() => go('phone')}>‹ Phone number</button></div>
+          <h3>And your email</h3>
+          <p className="q-help">The one on your confirmation. Together they prove it’s your booking.</p>
+          <input className="q-in mb-in" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && email.includes('@')) find(); }} />
+          {err}
+          <button className="wiz-next" type="button" disabled={!email.includes('@') || busy} onClick={find}>{busy ? 'Finding…' : 'Find my booking'}</button>
+        </section>
+      )}
+      {v === 'booking' && booking && (
+        <section className="mq">
+          <div className="sp-top">
+            <div><div className="sp-kicker">Your stay · #{booking.bookingCode}</div><div className="sp-name">{siteLabel(booking)}</div></div>
+            <span className="sp-status"><i /><span className="mb-state">{booking.status === 'canceled' ? 'Cancelled' : 'Confirmed'}</span></span>
+          </div>
+          <dl className="mb-sum">
+            <div><dt>Dates</dt><dd className="mb-dates">{longDay(booking.startDate)} → {longDay(booking.endDate)} · {booking.nights} night{booking.nights === 1 ? '' : 's'}</dd></div>
+            <div><dt>Site</dt><dd>{siteKind(booking)}</dd></div>
+            <div><dt>Guests</dt><dd className="mb-guests">{booking.guests || 1} {(booking.guests || 1) === 1 ? 'person' : 'people'} · {booking.vehicles || 1} vehicle{(booking.vehicles || 1) === 1 ? '' : 's'}</dd></div>
+          </dl>
+          {bookings.length > 1 && (
+            <div className="mb-quick">{bookings.filter(b => b.bookingCode !== booking.bookingCode).slice(0, 2).map(b => <a key={b.bookingCode} href="#stay" onClick={e => { e.preventDefault(); openBooking(b); }}>#{b.bookingCode} · {shortDay(b.startDate)}</a>)}</div>
+          )}
+          <div className="mb-acts">
+            <ManageAction icon="📅" title="Change dates" sub="Pick new arrival or leave days" onClick={() => { setPicking('arrive'); go('dates'); }} />
+            <ManageAction icon="🗺️" title="Switch site" sub="Choose a different pad on the map" onClick={() => go('site')} />
+            <ManageAction icon="👥" title="Guests & vehicles" sub="Add people or an extra vehicle" onClick={() => go('guests')} />
+            <ManageAction icon="✕" title="Cancel booking" sub="We'll email you a confirmation" danger onClick={() => go('cancel')} />
+          </div>
+          <div className="mb-quick">
+            {address && <a href={directionsHref(address)} target="_blank" rel="noopener">Directions</a>}
+            {storePhone && <a href={telHref(storePhone)}>Call the store</a>}
+          </div>
+        </section>
+      )}
+      {v === 'dates' && booking && (
+        <section className="mq">
+          {back}
+          <h3>Pick new dates</h3>
+          <RangeCalendar start={dates.a} end={dates.b} picking={picking} setPicking={setPicking} rowClass="rng-m" onPick={(a, b) => setDates({ a, b })} />
+          <p className="q-help q-nights">
+            {!dates.b ? 'Now tap your leave date.'
+              : busy && !preview ? 'Checking the price…'
+                : preview ? `${n} night${n === 1 ? '' : 's'} · ${preview.diffCents > 0 ? `${moneyExact(preview.diffCents)} more` : preview.diffCents < 0 ? `${moneyExact(-preview.diffCents)} back to your card` : 'no change in price'}`
+                  : `${n} night${n === 1 ? '' : 's'}`}
+          </p>
+          {err}
+          <button className="wiz-next mb-save-dates" type="button" disabled={!n || busy || (dates.a === booking.startDate && dates.b === booking.endDate)} onClick={() => edit({ startDate: dates.a, endDate: dates.b })}>Save new dates</button>
+        </section>
+      )}
+      {v === 'site' && (
+        <section className="mq">
+          {back}
+          <h3>Switch to another site</h3>
+          <p className="q-help">Tap any free pad on the map and it swaps straight into this booking. Your dates stay the same.</p>
+          <button className="wiz-next" type="button" onClick={() => onSwitchSite?.()}>Pick on the map</button>
+        </section>
+      )}
+      {v === 'site-confirm' && switchTarget && (
+        <section className="mq">
+          {back}
+          <h3>Move to {siteLong(switchTarget)}?</h3>
+          <p className="q-help">{SITE_TYPE_INFO[siteTypeKey(switchTarget)].t}. Same dates: {shortDay(booking.startDate)} – {shortDay(booking.endDate)}.</p>
+          {err}
+          <button className="wiz-next" type="button" disabled={busy} onClick={() => edit({ siteIds: [switchTarget.id] })}>{busy ? 'Saving…' : `Switch to ${siteLong(switchTarget)}`}</button>
+        </section>
+      )}
+      {v === 'guests' && (
+        <section className="mq">
+          {back}
+          <h3>Guests &amp; vehicles</h3>
+          <div className="wiz-row"><span>People</span><Stepper value={people} min={1} max={8} label="people" onChange={setPeople} /></div>
+          <div className="wiz-row"><span>Vehicles <small>1 included, $10 each extra</small></span><Stepper value={cars} min={1} max={6} label="vehicles" onChange={setCars} /></div>
+          {err}
+          <button className="wiz-next mb-save-guests" type="button" disabled={busy} onClick={() => edit({ guests: people, vehicles: cars })}>{busy ? 'Saving…' : 'Save'}</button>
+        </section>
+      )}
+      {v === 'cancel' && booking && (
+        <section className="mq">
+          {back}
+          <h3>Cancel your stay?</h3>
+          <p className="q-help">{siteLabel(booking)} · <span className="mb-dates-short">{shortDay(booking.startDate)} – {shortDay(booking.endDate)}</span>. {refundLine} We’ll email you a confirmation right away.</p>
+          {err}
+          <button className="mb-danger" type="button" disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Yes, cancel my booking'}</button>
+          <button className="wiz-back" type="button" onClick={() => go('booking')}>Keep my booking</button>
+        </section>
+      )}
+      {v === 'saved' && (
+        <section className="mq mb-done">
+          <span className="mb-done-ic">{CHECK_ICON}</span>
+          <h3>All set.</h3>
+          <p className="q-help">Your changes are saved and we’ve emailed you the updated details.</p>
+          <button className="wiz-next" type="button" onClick={() => go('booking')}>Back to your stay</button>
+        </section>
+      )}
+      {v === 'cancelled' && (
+        <section className="mq mb-done">
+          <span className="mb-done-ic off">{CHECK_ICON}</span>
+          <h3>Booking cancelled.</h3>
+          <p className="q-help">{cancelResult?.refundCents > 0 ? `${moneyExact(cancelResult.refundCents)} is on its way back to your card. ` : ''}Sorry to miss you. A confirmation is on its way to your email.</p>
+          <button className="wiz-next" type="button" onClick={onClose}>Book another stay</button>
+        </section>
+      )}
+      {pay && (
+        <SupplementPayForm
+          bookingCode={booking.bookingCode}
+          diffCents={pay.diffCents}
+          checkoutConfig={pay.checkoutConfig}
+          onCancel={() => { setPay(null); setPendingPatch(null); }}
+          onPaid={payment => edit(pendingPatch, payment)}
+        />
+      )}
+    </div>
+  );
+};
+
+const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, onPay, onDriverLicenseUpload, onReleaseHold, onDateRangeChange, onRefresh }) => {
   const [sel, setSel] = useState([]);
+  const [view, setView] = useState('idle'); // idle | info | form | manage
+  const [stepIndex, setStepIndex] = useState(0);
   const [arr, setArr] = useState(dateInput(1));
   const [dep, setDep] = useState(dateInput(4));
-  const [rig, setRig] = useState('Class A');
+  const [picking, setPicking] = useState('arrive');
+  const [rig, setRig] = useState('');
   const [heads, setHeads] = useState(2);
   const [vehicles, setVehicles] = useState(1);
   const [guest, setGuest] = useState({ name: '', phone: '', email: '' });
   const [waiverAccepted, setWaiverAccepted] = useState(false);
   const [quietHoursAccepted, setQuietHoursAccepted] = useState(false);
-  const [marketingConsent, setMarketingConsent] = useState(true);
   const [driverLicenseFile, setDriverLicenseFile] = useState(null);
   const [licenseStatus, setLicenseStatus] = useState('');
-  const [step, setStep] = useState('site');
   const [confirmed, setConfirmed] = useState(null);
   const [paymentSession, setPaymentSession] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  const nights = useMemo(() => {
-    try {
-      return Math.max(1, dateRangeNights(arr, dep));
-    } catch {
-      return 1;
-    }
-  }, [arr, dep]);
-
-  const selSites = useMemo(() => {
-    const ids = Array.isArray(sel) ? sel : (sel ? [sel] : []);
-    const byId = new Map(sites.map(site => [site.id, site]));
-    return ids.map(id => byId.get(id)).filter(Boolean);
-  }, [sites, sel]);
-  const selSite = selSites[selSites.length - 1] || null;
-  const selectedSiteIds = selSites.map(site => site.id);
-  const rateCents = selSites.reduce((sum, site) => sum + (site.nightlyPriceCents || 0), 0);
-  const vehicleCount = clamp(Math.trunc(Number(vehicles) || 1), 1, 6);
-  const extraVehicleFeeCents = Math.max(0, vehicleCount - 1) * 1000;
-  // Pre-tax estimate for the picker. The real price (with tax) comes from
-  // Square via /bookings/quote on the review step.
-  const totalCents = (rateCents * nights) + extraVehicleFeeCents;
   const [squareQuote, setSquareQuote] = useState(null);
   const [quoteError, setQuoteError] = useState('');
-  const datesReady = Boolean(arr && dep && new Date(dep) > new Date(arr));
-  const siteReady = Boolean(selSites.length > 0 && selSites.every(site => !site.taken) && datesReady);
-  const guestFieldsReady = Boolean(guest.name.trim() && guest.phone.trim() && guest.email.trim() && driverLicenseFile);
-  const agreementReady = Boolean(waiverAccepted && quietHoursAccepted);
-  const ready = siteReady && guestFieldsReady && agreementReady;
-  const siteKindLabel = selSite?.type === 'tent'
-    ? 'walk-in tent area'
-    : selSite?.type === 'pull'
-      ? 'pull-through'
-      : 'back-in';
-  const siteCapacityLabel = selSite?.type === 'tent'
-    ? 'tent area'
-    : `up to ${selSite?.maxRvLengthFeet || '--'} ft`;
-  const minArrivalDate = dateInput(0);
-  const minDepartureDate = useMemo(() => {
-    try {
-      return addLocalDateDays(arr, 1);
-    } catch {
-      return dateInput(1);
-    }
-  }, [arr]);
+  const [switching, setSwitching] = useState(false);
+  const [switchTarget, setSwitchTarget] = useState(null);
+  const panelRef = useRef(null);
 
-  useEffect(() => {
-    onDateRangeChange?.(arr, dep);
-  }, [arr, dep]);
+  const STEPS = ['dates', 'setup', 'review', 'guest', 'rules', 'pay'];
+  const step = STEPS[stepIndex];
+  const selSite = sites.find(s => s.id === sel[0]) || null;
+  const info = SITE_TYPE_INFO[siteTypeKey(selSite)];
+  const nights = nightsBetween(arr, dep);
+  const vehicleCount = clamp(vehicles, 1, 6);
+  const totalCents = (selSite?.nightlyPriceCents || 0) * Math.max(1, nights) + Math.max(0, vehicleCount - 1) * 1000;
 
-  const quoteKey = `${selectedSiteIds.join(',')}|${arr}|${dep}|${heads}|${vehicleCount}`;
-  useEffect(() => {
-    setSquareQuote(null);
-    setQuoteError('');
-    if (step !== 'review' || !selectedSiteIds.length || !datesReady) return undefined;
-    let cancelled = false;
-    api('/bookings/quote', {
-      method: 'POST',
-      body: JSON.stringify({
-        siteId: selectedSiteIds[0],
-        siteIds: selectedSiteIds,
-        startDate: arr,
-        endDate: dep,
-        guests: heads,
-        vehicles: vehicleCount,
-      }),
-    })
-      .then(quote => { if (!cancelled) setSquareQuote(quote); })
-      .catch(err => { if (!cancelled) setQuoteError(err.message || 'Could not get the total from Square.'); });
-    return () => { cancelled = true; };
-  }, [step, quoteKey]);
+  useEffect(() => { if (arr && dep) onDateRangeChange?.(arr, dep); }, [arr, dep]);
 
-  useEffect(() => {
-    if (selSites.length === 0) return;
-    const availableSites = selSites.filter(site => !site.taken);
-    if (availableSites.length !== selSites.length) {
-      setSel(availableSites.map(site => site.id));
+  // Map selection drives the panel: one site at a time.
+  const pickSite = next => {
+    const ids = typeof next === 'function' ? next(sel) : next;
+    const id = ids.find(x => !sel.includes(x)) || null;
+    if (switching) {
+      const site = sites.find(s => s.id === id);
+      if (site && !site.taken) { setSwitchTarget(site); setSwitching(false); setView('manage'); }
       return;
     }
-    setRig(current => {
-      if (selSites.every(site => site.type === 'tent')) return current === 'Tent' ? current : 'Tent';
-      return current === 'Tent' ? 'Class A' : current;
-    });
-  }, [selSites.map(site => `${site.id}:${site.taken}:${site.type}`).join('|')]);
+    setSel(id ? [id] : []);
+    setView(id ? 'info' : 'idle');
+    if (id && window.innerWidth < 861) setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 0);
+  };
+  const close = () => { setSel([]); setView('idle'); setSwitching(false); };
+  const openManage = () => { setSel([]); setSwitchTarget(null); setView('manage'); };
+  useEffect(() => {
+    const onHash = e => {
+      const a = e.target.closest?.('a[href="#manage"], a[href="/#manage"]');
+      if (!a) return;
+      e.preventDefault();
+      openManage();
+      panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    document.addEventListener('click', onHash);
+    if (window.location.hash === '#manage') { openManage(); setTimeout(() => panelRef.current?.scrollIntoView({ block: 'center' }), 300); }
+    return () => document.removeEventListener('click', onHash);
+  }, []);
 
-  const updateGuest = (field, value) => {
-    setGuest(g => ({ ...g, [field]: value }));
-  };
-  const updateArrivalDate = (value) => {
-    setArr(value);
-    setDep(current => normalizeDepartureDate({
-      previousStartDate: arr,
-      nextStartDate: value,
-      departureDate: current,
-    }));
-  };
-  const updateDepartureDate = (value) => {
-    setDep(normalizeDepartureDate({
-      previousStartDate: arr,
-      nextStartDate: arr,
-      departureDate: value,
-    }));
-  };
-  const onLicenseChange = (event) => {
-    const file = event.target.files?.[0] || null;
-    setDriverLicenseFile(file);
-    setLicenseStatus(file ? `${file.name} ready to upload` : '');
-  };
+  useEffect(() => {
+    setSquareQuote(null); setQuoteError('');
+    if (step !== 'pay' || !selSite || !nights) return undefined;
+    let cancelled = false;
+    api('/bookings/quote', { method: 'POST', body: JSON.stringify({ siteId: selSite.id, siteIds: [selSite.id], startDate: arr, endDate: dep, guests: heads, vehicles: vehicleCount }) })
+      .then(q => { if (!cancelled) setSquareQuote(q); })
+      .catch(err => { if (!cancelled) setQuoteError(err.message || 'Could not get the total from Square.'); });
+    return () => { cancelled = true; };
+  }, [step, selSite?.id, arr, dep, heads, vehicleCount]);
+
+  const guestReady = Boolean(guest.name.trim() && guest.phone.trim() && /@/.test(guest.email) && driverLicenseFile);
+  const show = i => { setError(''); if (i < 0) { setView('info'); return; } setStepIndex(clamp(i, 0, STEPS.length - 1)); };
+  const rigLabel = rig || (selSite?.type === 'tent' ? 'Tent' : '');
 
   const confirm = async () => {
-    if (!ready || busy) return;
-    setBusy(true);
-    setError('');
+    if (busy || !selSite) return;
+    setBusy(true); setError('');
     try {
       const checkout = await onCheckout({
-        siteId: selectedSiteIds[0],
-        siteIds: selectedSiteIds,
-        startDate: arr,
-        endDate: dep,
-        guests: heads,
-        vehicles: vehicleCount,
-        rig,
-        customer: {
-          ...guest,
-          waiverAccepted,
-          marketingConsent,
-          reminderConsent: true,
-          quietHoursAccepted,
-        },
+        siteId: selSite.id, siteIds: [selSite.id], startDate: arr, endDate: dep, guests: heads, vehicles: vehicleCount,
+        rig: RIG_VALUE[rigLabel] || rigLabel || 'Tent',
+        customer: { ...guest, waiverAccepted, marketingConsent: true, reminderConsent: true, quietHoursAccepted },
       });
       if (driverLicenseFile && onDriverLicenseUpload) {
-        setLicenseStatus('Uploading driver license...');
+        setLicenseStatus('Uploading driver license…');
         await onDriverLicenseUpload(checkout.bookingCode, driverLicenseFile);
-        setLicenseStatus('Driver license uploaded.');
+        setLicenseStatus('');
       }
-      setPaymentSession({ ...checkout, site: selSite, sites: selSites, guest, arr, dep, nights, rig, heads });
+      setPaymentSession({ ...checkout, site: selSite, sites: [selSite], guest, arr, dep, nights, rig: rigLabel, heads });
     } catch (err) {
       setError(err.message || 'Checkout is unavailable right now.');
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   };
-
   const cancelPaymentSession = async () => {
     const session = paymentSession;
     setPaymentSession(null);
-    if (!session?.hold?.id || !onReleaseHold) return;
-    try {
-      await onReleaseHold(session.hold.id);
-      onDateRangeChange?.(arr, dep);
-    } catch (err) {
-      setError(err.message || 'Could not release the booking hold. It will expire automatically.');
+    if (session?.hold?.id && onReleaseHold) {
+      try { await onReleaseHold(session.hold.id); onDateRangeChange?.(arr, dep); } catch (err) { setError(err.message || 'Could not release the hold. It will expire on its own.'); }
     }
   };
+
+  const reviewRows = [
+    ['Dates', `${shortDay(arr)} – ${shortDay(dep)} · ${nights} night${nights === 1 ? '' : 's'}`, 0],
+    ['Site', selSite ? siteLong(selSite) : '—', -1],
+    ['Bringing', rigLabel || '—', 1],
+  ];
 
   return (
     <section className="section reveal booking-section" id="stay" style={{ background: 'var(--paper)' }}>
       <div className="head">
         <h2>Reserve your <em>site.</em></h2>
-        <p>Full-hookup RV pads and walk-in tent areas right behind Midway. Pick a pad on the live map, choose your dates, and pay upfront with Square. Full hookups include water, septic, and electricity; tent areas T01–T10 sit on the center island, steps from coffee, fuel, ice, and firewood.</p>
+        <p>Full-hookup RV pads and walk-in tent areas right behind Midway. <br /><br />Full hookups include water, septic, and electricity; tent areas T01–T10 sit on the center island, steps from coffee, fuel, ice, and firewood.</p>
         <p style={{ marginTop: 12, fontSize: 15, color: 'var(--ink-2)' }}>
           More about our <a href="/rv-park" style={{ color: 'var(--ink)', textDecoration: 'underline' }}>RV park near Leavenworth</a> and <a href="/tent-camping" style={{ color: 'var(--ink)', textDecoration: 'underline' }}>tent camping near Lake Wenatchee</a>.
         </p>
-        <a href="/manage.html" style={{ display: 'inline-block', marginTop: 20, padding: '14px 28px', fontFamily: 'var(--mono)', fontSize: 11, letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--ink)', textDecoration: 'none', border: '1px solid var(--ink)', borderRadius: 999 }}>Manage existing booking →</a>
       </div>
 
       <div className="book-wrap">
-        <SitePlan sel={sel} setSel={setSel} sites={sites} />
+        <SitePlan sel={switching ? [] : sel} setSel={pickSite} sites={sites} />
 
-        <div className="book-form">
-          <div className="booking-steps" aria-label="Reservation steps">
-            {[
-              ['site', 'Site'],
-              ['guest', 'Guest'],
-              ['agreement', 'Rules'],
-              ['review', 'Pay'],
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                data-active={step === key ? 'true' : 'false'}
-                disabled={(key === 'guest' && !siteReady) || (key === 'agreement' && !guestFieldsReady) || (key === 'review' && !ready)}
-                onClick={() => setStep(key)}
-              >
-                {label}
-              </button>
-            ))}
+        <div className="book-form wiz" data-view={view} data-step={stepIndex} ref={panelRef}>
+          <div className="sp-idle">
+            <div className="sp-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" fill="none" stroke="currentColor" strokeWidth="1.8" /><circle cx="12" cy="10" r="2.6" fill="currentColor" /></svg></div>
+            <h3>{switching ? 'Tap the pad you want to move to.' : 'Pick a site on the map.'}</h3>
+            {switching
+              ? <button type="button" className="sp-manage-btn" onClick={() => { setSwitching(false); setView('manage'); }}>Back to your stay</button>
+              : <><span className="sp-or">Already booked?</span><button type="button" className="sp-manage-btn" onClick={openManage}>Manage your booking</button></>}
           </div>
 
-          {step === 'site' && (
-            <>
-              {selSites.length > 0 ? (
-                <div className="site-detail">
-                  <div className="row1">
-                    <div className="num">
-                      <span className="site-type-badge rv">{selSites.length === 1 ? 'Selected' : `${selSites.length} sites`}</span>
-                      <em>{selSites.map(site => site.type === 'tent' ? site.siteNumber : `No. ${String(site.siteNumber).padStart(2,'0')}`).join(', ')}</em>
-                    </div>
-                    <div className="amp">{selSites.length === 1 ? `${selSite.type !== 'tent' ? `${selSite.amp} · ` : ''}${selSite.hookup === 'full' ? 'full hookup · ' : selSite.hookup === 'partial' ? 'water + electric · ' : ''}${siteKindLabel} · ${selSite.shade} shade · ${siteCapacityLabel}` : `${selSites.length} pads held together on one checkout`}</div>
-                  </div>
-                  <div className="feats">
-                    {selSites.length === 1
-                      ? <>{selSite.feats?.map(feat => <span key={feat}>{feat}</span>)}<span>{money(selSite.nightlyPriceCents)}/night</span></>
-                      : selSites.map(site => <span key={site.id}>{site.type === 'tent' ? site.siteNumber : `Site ${site.siteNumber}`} · {money(site.nightlyPriceCents)}/night</span>)
-                    }
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="kicker">Step 1  /  Site and dates</div>
-                  <h3>Pick one or more sites, <em>then dates.</em></h3>
-                </>
-              )}
-
-              <div className="row2">
-                <div>
-                  <label>Arrive</label>
-                  <input type="date" min={minArrivalDate} value={arr} onInput={e => updateArrivalDate(e.target.value)} />
-                </div>
-                <div>
-                  <label>Depart</label>
-                  <input type="date" min={minDepartureDate} value={dep} onInput={e => updateDepartureDate(e.target.value)} />
-                </div>
+          {selSite && (
+            <div className="sp-info">
+              <div className="sp-top">
+                <div><div className="sp-kicker">{selSite.type === 'tent' ? 'Tent site' : 'Site'}</div><div className="sp-name">{siteName(selSite)}</div></div>
+                <span className="sp-status"><i />Open</span>
+                <button type="button" className="sp-x" aria-label="Close" onClick={close}>×</button>
               </div>
-
-              <div className="row2">
-                <div>
-                  <label>Setup</label>
-                  <select value={rig} onChange={e => setRig(e.target.value)}>
-                    <option>Tent</option>
-                    <option>Van / Truck</option><option>Travel Trailer</option>
-                    <option>Class C</option><option>Class A</option><option>Fifth Wheel</option>
-                  </select>
-                </div>
-                <div>
-                  <label>Travelers</label>
-                  <input type="number" min="1" max="8" value={heads} onChange={e => setHeads(+e.target.value)} />
-                </div>
-              </div>
-              <div className="contact-row">
-                <label>Vehicles</label>
-                <input type="number" min="1" max="6" value={vehicles} onChange={e => setVehicles(clamp(Math.trunc(+e.target.value || 1), 1, 6))} />
-                <div className="reserve-note">One car is included. Extra cars are $10 each.</div>
-              </div>
-              <button className="cta" type="button" onClick={() => setStep('guest')} disabled={!siteReady}>
-                Continue to guest details →
-              </button>
-            </>
-          )}
-
-          {step === 'guest' && (
-            <>
-              <div className="kicker">Step 2  /  Guest</div>
-              <h3>Who should we <em>hold it for?</em></h3>
-              <div className="row2 contact-row">
-                <div>
-                  <label>Name</label>
-                  <input value={guest.name} onChange={e => updateGuest('name', e.target.value)} placeholder="Your name" />
-                </div>
-                <div>
-                  <label>Phone</label>
-                  <input value={guest.phone} onChange={e => updateGuest('phone', e.target.value)} placeholder="(509) 000-0000" />
-                </div>
-              </div>
-              <div className="contact-row">
-                <label>Email</label>
-                <input type="email" value={guest.email} onChange={e => updateGuest('email', e.target.value)} placeholder="you@example.com" />
-              </div>
-              <label className="booking-check">
-                <input type="checkbox" checked={marketingConsent} onChange={e => setMarketingConsent(e.target.checked)} />
-                <span>Keep my phone and email for reservation reminders, check-in/check-out messages, and occasional Midway updates.</span>
-              </label>
-              <div className="contact-row">
-                <label>Driver license photo</label>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={onLicenseChange}
-                />
-                <div className="reserve-note">Uploaded privately with the reservation and used only for guest verification.</div>
-              </div>
-              <div className="form-actions">
-                <button type="button" className="ghost-cta" onClick={() => setStep('site')}>Back</button>
-                <button className="cta" type="button" onClick={() => setStep('agreement')} disabled={!guestFieldsReady}>Review campground rules →</button>
-              </div>
-              {licenseStatus && <div className="reserve-note">{licenseStatus}</div>}
-            </>
-          )}
-
-          {step === 'agreement' && (
-            <>
-              <div className="kicker">Step 3  /  Rules and waiver</div>
-              <BookingAgreementPanel
-                waiverAccepted={waiverAccepted}
-                quietHoursAccepted={quietHoursAccepted}
-                setWaiverAccepted={setWaiverAccepted}
-                setQuietHoursAccepted={setQuietHoursAccepted}
-              />
-              <div className="form-actions">
-                <button type="button" className="ghost-cta" onClick={() => setStep('guest')}>Back</button>
-                <button className="cta" type="button" onClick={() => setStep('review')} disabled={!agreementReady}>Continue to payment →</button>
-              </div>
-            </>
-          )}
-
-          {step === 'review' && (
-            <>
-              <div className="kicker">Step 4  /  Secure payment</div>
-              <h3>Review, <em>then pay.</em></h3>
-              <div className="review-card">
-                <div><span>Sites</span><strong>{selSites.map(site => site.type === 'tent' ? site.siteNumber : `No. ${String(site.siteNumber).padStart(2,'0')}`).join(', ')}</strong></div>
-                <div><span>Dates</span><strong>{arr} to {dep}</strong></div>
-                <div><span>Setup</span><strong>{rig} · {heads} guests · {vehicleCount} vehicle{vehicleCount === 1 ? '' : 's'}</strong></div>
-                <div><span>Guest</span><strong>{guest.name || 'Name required'}</strong></div>
-                <div><span>Rules</span><strong>Waiver and quiet hours accepted</strong></div>
-              </div>
-              {selSites.map(site => (
-                <div className="pick" style={{ marginTop: 12 }} key={site.id}>
-                  <div><div className="det">{site.type === 'tent' ? site.siteNumber : `Site ${site.siteNumber}`}</div><div className="num">{nights} night{nights === 1 ? '' : 's'}</div></div>
-                  <div style={{ textAlign:'right' }}><div className="det">Rate</div><div className="num">{money(site.nightlyPriceCents)}<span style={{fontSize:11,color:'var(--mute)',fontFamily:'var(--mono)',marginLeft:4}}>/NT</span></div></div>
-                </div>
-              ))}
-              {extraVehicleFeeCents > 0 && (
-                <div className="reserve-note">Extra vehicle fee: {money(extraVehicleFeeCents)}</div>
-              )}
-
-              {squareQuote?.pricedBy === 'square' ? (
-                <>
-                  <div className="reserve-note">Subtotal: {moneyExact(squareQuote.subtotalCents + (squareQuote.feeCents || 0))}</div>
-                  {(squareQuote.taxes?.length ? squareQuote.taxes : [{ name: 'Tax', amountCents: squareQuote.taxCents }]).map(tax => (
-                    <div className="reserve-note" key={tax.squareTaxId || tax.name}>{tax.name}{tax.percentage ? ` (${tax.percentage}%)` : ''}: {moneyExact(tax.amountCents)}</div>
-                  ))}
-                  <div className="total">
-                    <div className="l">Total</div>
-                    <div className="amt">{moneyExact(squareQuote.totalCents)}<small>USD</small></div>
-                  </div>
-                </>
-              ) : (
-                <div className="total">
-                  <div className="l">{quoteError ? 'Before tax' : 'Calculating tax…'}</div>
-                  <div className="amt">{money(totalCents)}<small>USD</small></div>
-                </div>
-              )}
-              {quoteError && <div className="reserve-note" style={{ color: 'var(--oxide)' }}>{quoteError}</div>}
-
-              <div className="form-actions">
-                <button type="button" className="ghost-cta" onClick={() => setStep('agreement')}>Back</button>
-                <button className="cta" onClick={confirm} disabled={!ready || busy}>
-                  {busy ? (licenseStatus.includes('Uploading') ? 'Uploading license...' : 'Preparing payment...') : `Pay and reserve ${selSites.length} site${selSites.length === 1 ? '' : 's'} →`}
-                </button>
-              </div>
-              {error && <div className="reserve-note" style={{ color: 'var(--oxide)' }}>{error}</div>}
-              <div className="reserve-note">Square payment opens next. Your booking is confirmed after payment is complete.</div>
-              <div className="reserve-note" style={{ marginTop: 10, borderTop: '1px solid var(--rule)', paddingTop: 10 }}>
-                <strong style={{ fontFamily: 'var(--mono)', fontSize: 9, letterSpacing: '0.16em', textTransform: 'uppercase' }}>Cancellation policy</strong><br />
-                Full refund 30+ days before arrival · 50% refund 14–30 days out · No refund within 14 days. <a href="/manage.html" style={{ color: 'var(--oxide)' }}>Manage booking</a>
-              </div>
-            </>
-          )}
-
-          {step !== 'review' && (
-            <div className="reservation-mini-summary">
-              <div>
-                <span>Site</span>
-                <strong>{selSites.length ? `${selSites.length} selected` : 'Pick one'}</strong>
-              </div>
-              <div>
-                <span>Before tax</span>
-                <strong>{money(totalCents)}</strong>
-              </div>
+              <div className="sp-type"><i className="sp-swatch" style={{ background: info.c }} /><span className="sp-type-t">{info.t}</span></div>
+              <ul className="sp-feats">
+                {[['water', 'Water'], ['elec', 'Electric'], ['sewer', 'Sewer']].map(([k, label]) => {
+                  const on = info.f.includes(k);
+                  return <li key={k} className={on ? 'on' : ''} data-f={k}><span className="sp-ic">{on ? '✓' : '–'}</span>{label}</li>;
+                })}
+              </ul>
+              <p className="sp-note">{info.n}{selSite.nightlyPriceCents ? ` ${money(selSite.nightlyPriceCents)}/night.` : ''}{selSite.type !== 'tent' && selSite.maxRvLengthFeet ? ` Fits rigs up to ${selSite.maxRvLengthFeet} ft.` : ''}</p>
+              <button type="button" className="sp-book" onClick={() => { show(0); setView('form'); }}>Book site <span className="sp-book-n">{siteName(selSite)}</span> →</button>
             </div>
+          )}
+
+          {selSite && (
+            <div className="sp-form">
+              <div className="sp-head">
+                <button type="button" className="sp-back" onClick={() => setView('info')}>‹ <span className="sp-head-n">{siteLong(selSite)}</span></button>
+                <button type="button" className="sp-x" aria-label="Close" onClick={close}>×</button>
+              </div>
+              <div className="wiz-bar"><i style={{ width: `${((stepIndex + 1) / STEPS.length) * 100}%` }} /></div>
+
+              {step === 'dates' && (
+                <section className="q">
+                  <h3>When are you staying?</h3>
+                  <RangeCalendar start={arr} end={dep} picking={picking} setPicking={setPicking} onPick={(a, b) => { setArr(a); setDep(b); }} />
+                  <div className="cal-foot">
+                    <p className="q-help q-nights">{dep ? `${nights} night${nights === 1 ? '' : 's'}` : 'Now tap your leave date.'}</p>
+                    <button className="wiz-next" type="button" disabled={!nights} onClick={() => show(selSite.type === 'tent' ? 2 : 1)}>Next</button>
+                  </div>
+                </section>
+              )}
+              {step === 'setup' && (
+                <section className="q">
+                  <h3>What are you bringing?</h3>
+                  <div className="chips">
+                    {RIGS.map(r => <button key={r} type="button" aria-pressed={rig === r} onClick={() => { setRig(r); setTimeout(() => show(2), 180); }}>{r}</button>)}
+                  </div>
+                  <button className="wiz-back" type="button" onClick={() => show(0)}>Back</button>
+                </section>
+              )}
+              {step === 'review' && (
+                <section className="q">
+                  <h3>All set?</h3>
+                  <dl className="wiz-review">
+                    {reviewRows.map(([k, val, target]) => <div key={k} onClick={() => show(target)}><dt>{k}</dt><dd>{val}</dd></div>)}
+                  </dl>
+                  <div className="wiz-row"><span>Vehicles <small>1 included, $10 each extra</small></span><Stepper value={vehicles} min={1} max={6} label="vehicles" onChange={setVehicles} /></div>
+                  <div className="wiz-row"><span>People</span><Stepper value={heads} min={1} max={8} label="people" onChange={setHeads} /></div>
+                  <button className="wiz-done" type="button" onClick={() => show(3)}>Continue</button>
+                  <button className="wiz-back" type="button" onClick={() => show(selSite.type === 'tent' ? 0 : 1)}>Back</button>
+                </section>
+              )}
+              {step === 'guest' && (
+                <section className="q">
+                  <h3>Who’s the booking for?</h3>
+                  <input className="q-in" autoComplete="name" placeholder="Full name" value={guest.name} onChange={e => setGuest(g => ({ ...g, name: e.target.value }))} />
+                  <input className="q-in" type="tel" autoComplete="tel" placeholder="Phone" value={guest.phone} onChange={e => setGuest(g => ({ ...g, phone: e.target.value }))} />
+                  <input className="q-in" type="email" autoComplete="email" placeholder="Email" value={guest.email} onChange={e => setGuest(g => ({ ...g, email: e.target.value }))} />
+                  <label className="q-file">
+                    <span>{driverLicenseFile ? `✓ ${driverLicenseFile.name}` : 'Add a photo of your driver license'}</span>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setDriverLicenseFile(e.target.files?.[0] || null)} />
+                  </label>
+                  <p className="q-help">Kept private with the reservation, used only to check you in.</p>
+                  <button className="wiz-next" type="button" disabled={!guestReady} onClick={() => show(4)}>Next</button>
+                  <button className="wiz-back" type="button" onClick={() => show(2)}>Back</button>
+                </section>
+              )}
+              {step === 'rules' && (
+                <section className="q">
+                  <h3>Campground rules</h3>
+                  <BookingAgreementPanel waiverAccepted={waiverAccepted} quietHoursAccepted={quietHoursAccepted} setWaiverAccepted={setWaiverAccepted} setQuietHoursAccepted={setQuietHoursAccepted} />
+                  <button className="wiz-next" type="button" disabled={!(waiverAccepted && quietHoursAccepted)} onClick={() => show(5)}>Next</button>
+                  <button className="wiz-back" type="button" onClick={() => show(3)}>Back</button>
+                </section>
+              )}
+              {step === 'pay' && (
+                <section className="q">
+                  <h3>Pay and reserve</h3>
+                  <dl className="wiz-review">
+                    {reviewRows.map(([k, val, target]) => <div key={k} onClick={() => show(target)}><dt>{k}</dt><dd>{val}</dd></div>)}
+                    <div onClick={() => show(2)}><dt>Guests</dt><dd>{heads} {heads === 1 ? 'person' : 'people'} · {vehicleCount} vehicle{vehicleCount === 1 ? '' : 's'}</dd></div>
+                    {squareQuote?.pricedBy === 'square' ? (
+                      <>
+                        {(squareQuote.taxes?.length ? squareQuote.taxes : [{ name: 'Tax', amountCents: squareQuote.taxCents }]).map(tax => <div key={tax.squareTaxId || tax.name}><dt>{tax.name}</dt><dd>{moneyExact(tax.amountCents)}</dd></div>)}
+                        <div><dt>Total</dt><dd><strong>{moneyExact(squareQuote.totalCents)}</strong></dd></div>
+                      </>
+                    ) : <div><dt>{squareQuote || quoteError ? 'Before tax' : 'Total'}</dt><dd>{squareQuote || quoteError ? moneyExact(squareQuote?.totalCents || totalCents) : 'Calculating…'}</dd></div>}
+                  </dl>
+                  {error && <p className="q-help" style={{ color: 'var(--oxide)' }}>{error}</p>}
+                  <button className="wiz-done" type="button" disabled={busy} onClick={confirm}>{busy ? (licenseStatus || 'Preparing payment…') : 'Pay with card →'}</button>
+                  <p className="q-help">Full refund 30+ days out · 50% at 14–30 days · none within 14 days. Change or cancel any time under Manage your booking.</p>
+                  <button className="wiz-back" type="button" onClick={() => show(4)}>Back</button>
+                </section>
+              )}
+            </div>
+          )}
+
+          {view === 'manage' && (
+            <ManageFlow
+              sites={sites}
+              address={address}
+              phone={phone}
+              switchTarget={switchTarget}
+              onClose={close}
+              onChanged={() => { onRefresh?.(); setSwitchTarget(null); }}
+              onSwitchSite={() => { setSwitching(true); setView('idle'); }}
+            />
           )}
         </div>
       </div>
 
       {fuelPrices.length > 0 && <div className="pumps">
-        <div>
-          <div className="grade">{fuelPrices[0]?.label || 'Fuel'}</div>
-          <div className="price">{fuelPrices[0]?.price.toFixed(2)}<small>/GAL</small></div>
-          <div className="note">Live price from the store feed.</div>
-        </div>
-        {fuelPrices[1] && <div>
-          <div className="grade">{fuelPrices[1].label}</div>
-          <div className="price">{fuelPrices[1].price.toFixed(2)}<small>/GAL</small></div>
-          <div className="note">Live price from the store feed.</div>
-        </div>}
-        <div>
-          <div className="grade">Ice  /  Wood  /  Propane</div>
-          <div className="price" style={{ fontSize: 64 }}>$4<small>/BAG</small></div>
-          <div className="note">7-lb chip ice, hardwood bundles, 20-lb propane swap.</div>
-        </div>
+        {fuelPrices.slice(0, 2).map(p => (
+          <div key={p.type || p.label}>
+            <div className="grade">{p.label}</div>
+            <div className="price">{p.price.toFixed(2)}<small>/GAL</small></div>
+            <div className="note">Live price from the store feed.</div>
+          </div>
+        ))}
       </div>}
 
       {confirmed && (
@@ -1666,21 +1911,15 @@ const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverL
           <div className="modal" onClick={e => e.stopPropagation()}>
             <button className="x" onClick={() => setConfirmed(null)}>Close ✕</button>
             <h3>Booking <em>confirmed.</em></h3>
-            <p>Your Square payment is complete and the RV site is confirmed.</p>
+            <p>You’re paid up and {formatSiteList(confirmed.sites || [confirmed.site])} is yours.</p>
             <div className="receipt">
               <div className="r"><span className="l">Guest</span><span>{confirmed.guest.name}</span></div>
-              <div className="r"><span className="l">Phone</span><span>{confirmed.guest.phone}</span></div>
-              <div className="r"><span className="l">Sites</span><span>{formatSiteList(confirmed.sites || [confirmed.site])}</span></div>
-              <div className="r"><span className="l">Arrive</span><span>{confirmed.arr}</span></div>
-              <div className="r"><span className="l">Depart</span><span>{confirmed.dep}</span></div>
-              <div className="r"><span className="l">Nights</span><span>{confirmed.nights} × {confirmed.sites?.length || 1} site{(confirmed.sites?.length || 1) === 1 ? '' : 's'}</span></div>
-              <div className="r"><span className="l">Setup</span><span>{confirmed.rig}  ·  {confirmed.heads} guests  ·  {confirmed.hold?.quote?.vehicles || 1} vehicle{(confirmed.hold?.quote?.vehicles || 1) === 1 ? '' : 's'}</span></div>
-              <div className="r" style={{ borderTop: '1px solid var(--rule)', paddingTop: 10, marginTop: 6 }}>
-                <span className="l">Total</span><span style={{ fontFamily:'var(--serif)', fontSize: 22 }}>{money(confirmed.payment?.amountCents || confirmed.hold?.quote?.totalCents || 0)}</span>
-              </div>
+              <div className="r"><span className="l">Arrive</span><span>{longDay(confirmed.arr)}</span></div>
+              <div className="r"><span className="l">Leave</span><span>{longDay(confirmed.dep)}</span></div>
+              <div className="r"><span className="l">Total</span><span>{moneyExact(confirmed.payment?.amountCents || confirmed.hold?.quote?.totalCents || 0)}</span></div>
             </div>
             <div className="conf">Conf. {confirmed.bookingCode}</div>
-            <a className="modal-call" href="/manage.html" style={{ display: 'block', marginTop: 8 }}>Manage or change this booking →</a>
+            <a className="modal-call" href="#manage" style={{ display: 'block', marginTop: 8 }} onClick={() => setConfirmed(null)}>Manage or change this booking →</a>
             {phone && <a className="modal-call" href={telHref(phone)}>Call with questions →</a>}
           </div>
         </div>
@@ -1690,13 +1929,11 @@ const Stay = ({ sites, fuelPrices = [], phone = '', onCheckout, onPay, onDriverL
           session={paymentSession}
           onPay={onPay}
           onCancel={cancelPaymentSession}
-          onSuccess={(paid) => {
+          onSuccess={paid => {
             setPaymentSession(null);
-            setConfirmed({
-              ...paymentSession,
-              booking: paid.booking,
-              payment: paid.payment,
-            });
+            setConfirmed({ ...paymentSession, booking: paid.booking, payment: paid.payment });
+            close();
+            onRefresh?.();
           }}
         />
       )}
@@ -1730,26 +1967,47 @@ const Events = ({ events = EVENTS }) => {
 };
 
 // ─── Instagram ───────────────────────────────────────────────────────────
+const IG_GLYPH = <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.5" fill="none" stroke="currentColor" strokeWidth="2" /><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" strokeWidth="2" /><circle cx="17.4" cy="6.6" r="1.3" fill="currentColor" /></svg>;
 const Instagram = ({ settings = {} }) => {
-  const section = (settings.sections || []).find(item => item.key === 'instagram');
-  const posts = buildInstagramPosts(settings);
-  if (posts.length === 0) return null;
-
+  const rowRef = useRef(null);
+  const [edges, setEdges] = useState({ start: true, end: false });
   const handle = settings.instagramHandle || 'midwaygrocer';
   const profileUrl = settings.instagramUrl || `https://www.instagram.com/${handle}/`;
+  const feed = buildInstagramPosts(settings);
+  // Until the account is connected, show store photos that link to the profile.
+  const posts = feed.length ? feed : [0, 1, 2, 3].map(i => ({ image: fallbackInstagramImage(i), href: profileUrl, caption: '' }));
+  const sync = () => {
+    const row = rowRef.current;
+    if (row) setEdges({ start: row.scrollLeft < 8, end: row.scrollLeft + row.clientWidth > row.scrollWidth - 8 });
+  };
+  useEffect(() => { sync(); }, [posts.length]);
+  const scrollBy = dir => {
+    const row = rowRef.current;
+    const card = row?.querySelector('.instagram-card');
+    row?.scrollBy({ left: dir * ((card ? card.getBoundingClientRect().width : 260) + 14), behavior: 'smooth' });
+  };
   return (
     <section className="section reveal instagram-section" id="instagram">
       <div className="instagram-head">
-        <h2>{section?.title || <>Fresh from <em>Midway.</em></>}</h2>
-        <a className="instagram-handle" href={profileUrl} target="_blank" rel="noreferrer">@{handle} →</a>
+        <div className="ig-title"><h2>Follow <em>Midway.</em></h2></div>
+        <a className="ig-profile" href={profileUrl} target="_blank" rel="noopener">
+          <span className="ig-ring"><span className="ig-avatar"><img src="/assets/midway-logo.png" alt="" /></span></span>
+          <span className="ig-id"><span className="ig-handle">{handle} <span className="ig-glyph">{IG_GLYPH}</span></span><span className="ig-sub">Gas &amp; Grocery · Plain, WA</span></span>
+          <span className="ig-follow">Follow</span>
+        </a>
       </div>
-      <div className="instagram-gallery" aria-label="Midway Instagram gallery">
-        {posts.map((post, index) => (
-          <a className="instagram-card" key={`${post.title}-${index}`} href={post.href || profileUrl} target="_blank" rel="noreferrer">
-            <img src={post.image} alt={post.caption || 'Midway Instagram post'} loading="lazy" onError={event => { event.currentTarget.src = fallbackInstagramImage(index); }} />
-            {post.caption && <span className="instagram-cap">{post.caption}</span>}
-          </a>
-        ))}
+      <div className="ig-scroll-wrap">
+        <div className="instagram-gallery" aria-label="Midway Instagram gallery" ref={rowRef} onScroll={sync}>
+          {posts.map((post, index) => (
+            <a className="instagram-card" key={`${post.href}-${index}`} href={post.href || profileUrl} target="_blank" rel="noreferrer">
+              <img src={post.image} alt={post.caption || 'Midway on Instagram'} loading="lazy" onError={event => { event.currentTarget.src = fallbackInstagramImage(index); }} />
+            </a>
+          ))}
+        </div>
+        <div className="ig-arrows">
+          <button type="button" aria-label="Previous posts" disabled={edges.start} onClick={() => scrollBy(-1)}>‹</button>
+          <button type="button" aria-label="More posts" disabled={edges.end} onClick={() => scrollBy(1)}>›</button>
+        </div>
       </div>
     </section>
   );
@@ -1757,7 +2015,7 @@ const Instagram = ({ settings = {} }) => {
 
 function buildInstagramPosts(settings = {}) {
   return Array.isArray(settings.instagramFeed)
-    ? settings.instagramFeed.filter(post => post?.image && post?.permalink).slice(0, 6).map((post, index) => ({
+    ? settings.instagramFeed.filter(post => post?.image && post?.permalink).slice(0, 12).map((post, index) => ({
         title: post.title || `Midway post ${String(index + 1).padStart(2, '0')}`,
         caption: post.caption || instagramPostCaption(post.permalink),
         image: post.image,
@@ -1875,15 +2133,33 @@ const HlsPlayer = ({ src, title }) => {
 };
 
 const SnapshotCam = ({ src, title }) => {
-  const [tick, setTick] = useState(() => Date.now());
+  const [frame, setFrame] = useState(() => ({ url: `${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, at: Date.now() }));
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  const refresh = () => {
+    setBusy(true);
+    const next = new Image();
+    const url = `${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`;
+    next.onload = () => { setFrame({ url, at: Date.now() }); setBusy(false); };
+    next.onerror = () => setBusy(false);
+    next.src = url;
+  };
   useEffect(() => {
-    // New frame every minute while the tab is visible (the server caches 60s).
-    const timer = setInterval(() => { if (!document.hidden) setTick(Date.now()); }, 60000);
-    return () => clearInterval(timer);
-  }, []);
-  const joiner = src.includes('?') ? '&' : '?';
-  const minute = Math.floor(tick / 60000);
-  return <img src={`${src}${joiner}t=${minute}`} alt={`${title} — latest camera photo`} />;
+    const label = setInterval(() => tick(n => n + 1), 30000);
+    const auto = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    return () => { clearInterval(label); clearInterval(auto); };
+  }, [src]);
+  const mins = Math.round((Date.now() - frame.at) / 60000);
+  const time = new Date(frame.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return (
+    <>
+      <div className="live-cam"><img src={frame.url} alt={`${title} — latest camera photo`} /></div>
+      <div className="cam-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
+        <p className="cam-note" style={{ margin: 0 }}><span className="cam-updated" style={{ opacity: 0.75 }}>{mins < 1 ? `Updated just now (${time})` : `Updated ${mins} min ago (${time})`}</span></p>
+        <button type="button" className="cam-refresh" disabled={busy} onClick={refresh} style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: '1px solid var(--rule-2)', background: 'transparent', color: 'var(--ink)', font: '600 13px/1 var(--sans)', cursor: 'pointer' }}>{busy ? 'Refreshing…' : '↻ Refresh camera'}</button>
+      </div>
+    </>
+  );
 };
 
 const LiveCam = ({ cam, hours = [], specialHours = [] }) => {
@@ -1919,10 +2195,8 @@ const LiveCam = ({ cam, hours = [], specialHours = [] }) => {
     <section className="section" id="live" ref={ref}>
       <div className="head">
         <h2>Live from <em>Midway.</em></h2>
-        <p>{title}. Check the weather, the snow, and the pumps before you head up Chiwawa Loop Road.</p>
       </div>
-      <div className="live-cam">{player}</div>
-      <p className="cam-note">Live view of public areas outside the store.</p>
+      {cam.provider === 'snapshot' && !offline && visible ? player : <div className="live-cam">{player}</div>}
     </section>
   );
 };
@@ -1944,7 +2218,7 @@ const Gallery = ({ photos = [] }) => (
 );
 
 // ─── Find us ─────────────────────────────────────────────────────────────
-const Find = ({ phone = '', address = '', hours = [], specialHours = [], fuel = null, photo = null }) => {
+const Find = ({ phone = '', address = '', hours = [], specialHours = [], fuel = null, hoursUpdatedAt = null }) => {
   const rows = normalizedHours(hours);
   const mapSrc = address ? mapEmbedHref(address) : '';
   return (
@@ -1976,6 +2250,7 @@ const Find = ({ phone = '', address = '', hours = [], specialHours = [], fuel = 
             <span>{fuelPhrase(fuel)} · pay at pump</span>
             <span className="t" style={{ color: 'var(--oxide)' }}>{fuel?.open24h === false ? 'Store hours' : '24/7'}</span>
           </div>
+          {hoursUpdatedAt && <div className="hours-updated" style={{ marginTop: 14, fontSize: 12, color: 'var(--ink-2)', opacity: 0.75 }}>Hours last updated {updatedLabel(hoursUpdatedAt)}</div>}
           <div style={{ marginTop: 32, display:'grid', gap: 10 }}>
             <div className="eyebrow">Contact</div>
             {phone && <div style={{ fontFamily:'var(--serif)', fontSize: 26 }}>{phone}</div>}
@@ -1998,12 +2273,7 @@ const Foot = ({ visible = {}, phone = '', address = '', instagramUrl = '' }) => 
         {visible.coffee && <a href="#coffee">Coffee</a>}
         {visible.products && <a href="#order">Pantry &amp; order ahead</a>}
         {visible.rvBooking && <a href="#stay">Book Site</a>}
-        {visible.rvBooking && <a href="/manage.html">Manage booking</a>}
-        {visible.instagram && (
-          <a href={instagramUrl || FALLBACK_SETTINGS.instagramUrl} target="_blank" rel="noreferrer">
-            Instagram
-          </a>
-        )}
+        {visible.rvBooking && <a href="#manage">Manage booking</a>}
       </div>
       <div>
         <h4>Visit</h4>
@@ -2090,29 +2360,21 @@ const App = () => {
   useReveal();
   useHoursStructuredData(bootstrap);
 
-  const jumpStay = () => document.getElementById('stay')?.scrollIntoView({ behavior:'smooth', block:'start' });
   const visibleSections = {
     coffee: !!(bootstrap.featureFlags?.coffee && Object.keys(bootstrap.coffeeMenu || {}).length),
     products: !!(bootstrap.featureFlags?.products && (bootstrap.products || []).length),
     rvBooking: !!bootstrap.featureFlags?.rvBooking,
     events: !!(bootstrap.featureFlags?.events && (bootstrap.events || []).length),
-    instagram: !!(bootstrap.featureFlags?.instagram && buildInstagramPosts(bootstrap.settings || {}).length),
+    instagram: !!bootstrap.featureFlags?.instagram,
     gallery: (bootstrap.gallery || []).length > 0,
     liveCam: !!bootstrap.liveCam?.url,
   };
   return (
     <>
       {bootstrap.announcement && <Announcement announcement={bootstrap.announcement} />}
-      <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} />
-      <Hero
-        flags={bootstrap.featureFlags}
-        hours={bootstrap.hours || []}
-        specialHours={bootstrap.specialHours || []}
-        heroImage={bootstrap.media?.hero || null}
-        copy={bootstrap.copy || {}}
-        fuel={bootstrap.fuel || null}
-      />
-      <Ticker onJumpStay={jumpStay} sites={sites} bootstrap={bootstrap} />
+      <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} openSites={sites.filter(s => !s.taken).length} totalSites={sites.length} />
+      <Hero flags={bootstrap.featureFlags} heroImage={bootstrap.media?.hero || null} copy={bootstrap.copy || {}} />
+      <TodayCards sites={sites} bootstrap={bootstrap} />
       <Marquee />
       {visibleSections.products && <OrderAhead products={bootstrap.products || []} onCheckout={orderCheckout} onPay={orderPay} />}
       {visibleSections.coffee && <Coffee menu={bootstrap.coffeeMenu || COFFEE} />}
@@ -2121,6 +2383,8 @@ const App = () => {
           sites={sites}
           fuelPrices={bootstrap.fuelPrices || []}
           phone={bootstrap.settings?.phone}
+          address={bootstrap.settings?.address}
+          onRefresh={() => loadBootstrap()}
           onCheckout={startCheckout}
           onDriverLicenseUpload={uploadDriverLicense}
           onPay={payBooking}
@@ -2132,7 +2396,7 @@ const App = () => {
       {visibleSections.liveCam && <LiveCam cam={bootstrap.liveCam} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} />}
       {visibleSections.gallery && <Gallery photos={bootstrap.gallery} />}
       {visibleSections.instagram && <Instagram settings={bootstrap.settings || {}} />}
-      <Find phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} fuel={bootstrap.fuel || null} />
+      <Find phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} specialHours={bootstrap.specialHours || []} fuel={bootstrap.fuel || null} hoursUpdatedAt={bootstrap.hoursUpdatedAt || null} />
       <Foot
         phone={bootstrap.settings?.phone}
         address={bootstrap.settings?.address}
