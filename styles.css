@@ -2847,3 +2847,10 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #root > section > .head{ margin-bottom:24px; }
   html.snap-home #live .live-cam, html.snap-home #live .cam-meta{ width:100%; max-width:calc((100svh - 290px) * 16 / 9); margin-inline:auto; }
 }
+/* Shorter desktop windows: the booking map and the Find us map shrink with the screen */
+@media (min-width:861px){
+  html.snap-home .book-wrap .book-form.wiz,
+  html.snap-home .book-wrap .siteplan{ height:clamp(360px, calc(100svh - 410px), 614px) !important; }
+  html.snap-home #find .find .map{ aspect-ratio:auto; height:clamp(360px, calc(100svh - 240px), 660px); }
+  html.snap-home #find .find{ align-items:start; }
+}
