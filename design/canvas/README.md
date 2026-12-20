@@ -5,7 +5,7 @@ This folder is a saved copy of the approved design canvas ("Midway website & adm
 - claude.ai artifact: https://claude.ai/artifact/H9DMsESGpFTxNxbcRPiLH8
 - artifact slug: `82b7c923-22c8-4cd5-8264-256d0ece38db`
 
-The live site (`src/midway.jsx` + `styles.css`) matches these boards 1:1 at 1280px and 390px, as of 2026-12-20.
+The live site (`src/midway.jsx` + `styles.css`) matches these boards 1:1 at 1280px and 390px, as of 2026-12-20 (canvas version `1797753988-c35e`).
 
 ## Files
 
@@ -18,6 +18,21 @@ The live site (`src/midway.jsx` + `styles.css`) matches these boards 1:1 at 1280
 | `canvas.json` | Board positions and frame sizes (`h` is the frame height shown on the canvas) | |
 
 `Home.dc.html` and `Home-Mobile.dc.html` must stay identical except for the `data-props` preview size. Images are written as `/_blob/<hash>` and are hosted by the artifact; `scripts/canvas-preview.py` maps them to the site's own images.
+
+## One section per screen
+
+The home page shows one section per screen:
+- each section fills the screen and snaps into place;
+- on desktop, a small scroll, Arrow, Page Up/Down or Space moves to the next section.
+
+The code:
+- `useSectionPager` in `src/midway.jsx` does the paging;
+- the CSS is in `styles.css` under `html.snap-home`.
+
+On the boards, a screen is a fixed 900px (desktop) or 844px (phone), and the CSS for that lives in the boards' `#root > section` rules. When you add a section:
+- keep it to one screen;
+- on desktop, check it at 1280x900;
+- on phone, booking and Find us are allowed to run taller, and the pager scrolls through them.
 
 ## Editing the UI next time
 

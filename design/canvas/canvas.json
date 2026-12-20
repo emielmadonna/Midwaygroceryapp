@@ -4,18 +4,18 @@
   "boards": {
     "Home-Mobile.dc.html": {
       "expand": "fill",
-      "h": 5614,
+      "h": 6733,
       "is_interactive": true,
-      "title": "Home — phone (390)",
+      "title": "Home \u2014 phone (390)",
       "w": 390,
       "x": -470,
       "y": 0
     },
     "Home.dc.html": {
       "expand": "fill",
-      "h": 5583,
+      "h": 6046,
       "is_interactive": true,
-      "title": "Home — live layout",
+      "title": "Home \u2014 live layout",
       "w": 1280,
       "x": 0,
       "y": 0
@@ -23,7 +23,7 @@
     "RV-Park.dc.html": {
       "expand": "fill",
       "h": 3171,
-      "title": "RV park — live layout",
+      "title": "RV park \u2014 live layout",
       "w": 1280,
       "x": 1360,
       "y": 0
@@ -31,7 +31,7 @@
     "Tent-Camping.dc.html": {
       "expand": "fill",
       "h": 3148,
-      "title": "Tent camping — live layout",
+      "title": "Tent camping \u2014 live layout",
       "w": 1280,
       "x": 2720,
       "y": 0
@@ -49,7 +49,7 @@
     "t0": {
       "kind": "title1",
       "maxW": 5360,
-      "text": "midwayplain.com — the whole site as it is now",
+      "text": "midwayplain.com \u2014 the whole site as it is now",
       "w": 240,
       "x": 0,
       "y": -300
