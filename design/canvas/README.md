@@ -5,7 +5,7 @@ This folder is a saved copy of the approved design canvas ("Midway website & adm
 - claude.ai artifact: https://claude.ai/artifact/H9DMsESGpFTxNxbcRPiLH8
 - artifact slug: `82b7c923-22c8-4cd5-8264-256d0ece38db`
 
-The live site (`src/midway.jsx` + `styles.css`) matches these boards 1:1 at 1280px and 390px, as of 2026-12-20 (canvas version `1797755014-5592`).
+The live site (`src/midway.jsx` + `styles.css`) matches these boards 1:1 at 1280px and 390px, as of 2026-12-20 (canvas version `1797756363-82ea`).
 
 ## Files
 
