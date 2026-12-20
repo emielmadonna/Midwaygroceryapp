@@ -331,23 +331,29 @@ const Nav = ({ visible = {}, phone = '', address = '' }) => {
 };
 
 // ─── Hero ─────────────────────────────────────────────────────────────────
-const Hero = ({ flags = {}, hours = [] }) => {
+const Hero = ({ flags = {}, hours = [], heroImage = null }) => {
   const today = todayHour(hours);
   const statusLabel = beforeSeason
     ? 'Opens Thu, Jun 19'
     : (today && !today.closed ? `Store open · ${hourLabel(today)}` : (today?.closed ? 'Closed today' : 'Store hours vary'));
   return (
     <header id="top" className="hero hero-redesign">
-      <img className="hero-bg" src="/images/store-dusk.jpg" alt="Midway Gas & Grocery storefront at dusk in Plain, Washington" />
+      <img
+        className="hero-bg"
+        src={heroImage?.url || '/images/store-snow.jpg'}
+        srcSet={heroImage?.url ? undefined : '/images/store-snow-1200.jpg 1200w, /images/store-snow.jpg 2000w'}
+        sizes="100vw"
+        alt={heroImage?.alt || 'Midway Gas & Grocery lit up on a snowy evening in Plain, Washington'}
+      />
       <div className="hero-shade" aria-hidden="true" />
       <div className="hero-copy">
         <div className="hero-status">
           <a className="hero-status-open" href="#find" title="See our full hours"><i /> {statusLabel}</a>
           <span className="hero-status-sep">/</span>
-          <span className="hero-status-gas">Gas 24/7</span>
+          <span className="hero-status-gas">Unleaded &amp; diesel 24/7</span>
         </div>
         <h1 className="hero-headline">Gas, coffee, ice cream, and the essentials.</h1>
-        <p className="hero-lede">Your stop on Chiwawa Loop Road for 24/7 fuel, espresso and soft serve, real groceries, and full-hookup campsites — in Plain, Washington.</p>
+        <p className="hero-lede">Your stop on Chiwawa Loop Road for 24/7 unleaded and diesel, espresso and soft serve, real groceries, and full-hookup campsites — in Plain, Washington.</p>
         <div className="hero-actions">
           {flags.rvBooking && <a href="#stay" className="hero-link hero-primary">Book a site <span>→</span></a>}
           {flags.products && <a href="#order" className="hero-link hero-secondary">Order this week</a>}
@@ -375,9 +381,9 @@ const Ticker = ({ onJumpStay, sites, bootstrap }) => {
         </a>
       )}
       <div className="gas">
-        <div className="l">Gas · pay at pump</div>
+        <div className="l">Unleaded &amp; diesel</div>
         <div className="v accent">24/7</div>
-        <div className="s">Always open at the pump</div>
+        <div className="s">Pay at the pump, any hour</div>
       </div>
       {hasFuel && nonEthanol && (
         <div>
@@ -398,7 +404,7 @@ const Ticker = ({ onJumpStay, sites, bootstrap }) => {
 };
 
 // ─── Marquee ──────────────────────────────────────────────────────────────
-const MARQUEE_ITEMS = ['24/7 fuel', 'diesel', 'espresso', 'soft serve', 'scoop ice cream', 'groceries', 'beer & wine', 'bait & tackle', 'rv sites', 'ice', 'firewood', 'propane', 'plain, washington'];
+const MARQUEE_ITEMS = ['24/7 fuel', 'unleaded', 'diesel', 'espresso', 'soft serve', 'scoop ice cream', 'groceries', 'beer & wine', 'bait & tackle', 'rv sites', 'ice', 'firewood', 'propane', 'plain, washington'];
 const Marquee = () => (
   <div className="marquee">
     <div className="marquee-track">
@@ -1788,7 +1794,7 @@ const Find = ({ phone = '', address = '', hours = [] }) => {
             </div>
           ))}
           <div className="h-row">
-            <span>Gas · pay at pump</span>
+            <span>Unleaded &amp; diesel · pay at pump</span>
             <span className="t" style={{ color: 'var(--oxide)' }}>24/7</span>
           </div>
           <div style={{ marginTop: 32, display:'grid', gap: 10 }}>
@@ -1833,7 +1839,7 @@ const Foot = ({ visible = {}, phone = '', address = '', instagramUrl = '' }) => 
       </div>
       <div>
         <h4>Local stop</h4>
-        <p>Fuel, espresso, bait, tackle, ice, firewood, groceries, RV sites, and tent areas in Plain, Washington.</p>
+        <p>Unleaded and diesel fuel 24/7, espresso, bait, tackle, ice, firewood, groceries, RV sites, and tent areas in Plain, Washington.</p>
         <a href="/admin.html" className="footer-admin-link">Admin login</a>
       </div>
     </div>
@@ -1915,7 +1921,7 @@ const App = () => {
   return (
     <>
       <Nav visible={visibleSections} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} />
-      <Hero flags={bootstrap.featureFlags} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} />
+      <Hero flags={bootstrap.featureFlags} phone={bootstrap.settings?.phone} address={bootstrap.settings?.address} hours={bootstrap.hours || []} heroImage={bootstrap.media?.hero || null} />
       <Ticker onJumpStay={jumpStay} sites={sites} bootstrap={bootstrap} />
       <Marquee />
       {visibleSections.products && <OrderAhead products={bootstrap.products || []} onCheckout={orderCheckout} onPay={orderPay} />}
