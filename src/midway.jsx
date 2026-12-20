@@ -427,7 +427,6 @@ const Hero = ({ flags = {}, heroImage = null, copy = {} }) => (
       <h1 className="hero-headline">{copy.heroHeadline || 'Gas, coffee, ice cream, and the essentials.'}</h1>
       <p className="hero-lede">{copy.heroLede || '+ Full-hookup campsites in Plain, Washington.'}</p>
       <div className="hero-actions">
-        {flags.rvBooking && <a href="#stay" className="hero-link hero-primary">Book a site <span>→</span></a>}
         {flags.products && <a href="#order" className="hero-link hero-secondary">Order this week</a>}
       </div>
     </div>
