@@ -2872,10 +2872,11 @@ html.snap-home #root > footer { scroll-snap-align: end; }
 
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
-.menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid var(--rule-2, rgba(241,240,235,.14)); background:radial-gradient(120% 70% at 50% 0%, rgba(228,72,59,.10), transparent 60%), linear-gradient(180deg, rgba(241,240,235,.05), rgba(241,240,235,.015)); box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), box-shadow .4s, border-color .4s; }
-.menu-drop:hover{ border-color:rgba(228,72,59,.45); }
+.menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid transparent; background:transparent; box-shadow:none; overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), background .5s, border-color .5s, box-shadow .5s; }
+.menu-trigger:hover .menu-title, .menu-trigger:hover .menu-chevron{ opacity:.8; }
 .menu-trigger{ width:100%; display:flex; align-items:center; justify-content:center; gap:18px; padding:22px 28px 26px; border:0; background:transparent; color:#e4483b; font:inherit; cursor:pointer; }
-.menu-title{ color:#e4483b; margin:0; }
+.menu-title{ color:#e4483b; margin:0; font-family:var(--serif); font-weight:800; font-stretch:88%; font-size:clamp(42px, 5vw, 78px); line-height:0.98; letter-spacing:0; }
+@media (max-width:600px){ .menu-title{ font-size:clamp(42px, 12vw, 58px); } }
 .menu-trigger .menu-chevron{ width:20px; height:20px; border-right:4px solid currentColor; border-bottom:4px solid currentColor; transform:translateY(-6px) rotate(45deg); transition:transform .5s cubic-bezier(.2,.8,.2,1); }
 .menu-panel{ display:grid; grid-template-rows:0fr; visibility:hidden; perspective:1400px; transition:grid-template-rows .6s cubic-bezier(.2,.8,.2,1), visibility 0s .6s; }
 .menu-panel-inner{ overflow:hidden; min-height:0; }
@@ -2889,7 +2890,7 @@ html.snap-home #root > footer { scroll-snap-align: end; }
 .menu-item-dots{ flex:1; border-bottom:1px dotted rgba(241,240,235,.25); transform:translateY(-4px); min-width:16px; }
 .menu-item-p{ font-family:var(--mono); font-size:13px; white-space:nowrap; color:var(--ink); }
 /* open: site (React .is-open) and canvas boards (checkbox) share these */
-.coffee-section.is-open .menu-drop, .menu-open-toggle:checked ~ .menu-drop{ width:min(100%, 920px); }
+.coffee-section.is-open .menu-drop, .menu-open-toggle:checked ~ .menu-drop{ width:min(100%, 920px); border-color:var(--rule-2, rgba(241,240,235,.14)); background:radial-gradient(120% 70% at 50% 0%, rgba(228,72,59,.10), transparent 60%), linear-gradient(180deg, rgba(241,240,235,.05), rgba(241,240,235,.015)); box-shadow:0 24px 60px rgba(0,0,0,.3); }
 .coffee-section.is-open .menu-panel, .menu-open-toggle:checked ~ .menu-drop .menu-panel{ grid-template-rows:1fr; visibility:visible; transition:grid-template-rows .6s cubic-bezier(.2,.8,.2,1), visibility 0s; }
 .coffee-section.is-open .menu-sheet, .menu-open-toggle:checked ~ .menu-drop .menu-sheet{ transform:none; opacity:1; }
 .coffee-section.is-open .menu-item, .menu-open-toggle:checked ~ .menu-drop .menu-item{ opacity:1; transform:none; transition-delay:calc(.15s + var(--i, 0) * 35ms); }
