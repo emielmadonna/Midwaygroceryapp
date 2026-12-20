@@ -49,6 +49,14 @@
       "dest": "/tent-camping.html"
     },
     {
+      "src": "/webcam",
+      "dest": "/webcam.html"
+    },
+    {
+      "src": "/lake-wenatchee",
+      "dest": "/lake-wenatchee.html"
+    },
+    {
       "handle": "filesystem"
     },
     {
