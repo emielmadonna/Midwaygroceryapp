@@ -933,9 +933,24 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
   #root #live .live-cam, #root #live .cam-meta{ width:100%; max-width:calc(610px * 16 / 9); margin-inline:auto; }
   #root #find .hours .h-row{ padding:9px 0; }
   /* Today cards + ticker share the hero screen on desktop (phone keeps them on their own screen) */
-  #root > .today-screen{ min-height:0; padding-top:0; gap:0; justify-content:flex-start; }
-  #root > header.hero{ min-height:0 !important; height:calc(900px - 308px); }
+
+
 }
+/* Desktop: the photo is the whole first screen; the Today cards float on its bottom edge as a slim glass row.
+   On phones they keep their own screen. */
+@media (min-width:861px){
+  #root > header.hero{ min-height:0 !important; height:900px; padding-bottom:var(--today-h, 150px); box-sizing:border-box; }
+  #root > .today-screen{ min-height:0; padding:0; gap:0; scroll-snap-align:none; justify-content:flex-start; position:relative; z-index:3; margin-top:calc(-1 * var(--today-h, 150px)); background:transparent; pointer-events:none; }
+  #root > .today-screen > .marquee{ display:none; }
+  #root > .today-screen > .today-cards{ background:transparent !important; width:min(100%, 960px); margin:0 auto; padding:0 var(--pad) 28px; gap:10px !important; pointer-events:auto; }
+  #root > .today-screen .tc{ background:rgba(13,13,15,.42) !important; -webkit-backdrop-filter:blur(14px) saturate(1.2); backdrop-filter:blur(14px) saturate(1.2); border:1px solid rgba(241,240,235,.16) !important; border-radius:18px !important; padding:14px 18px 15px !important; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  #root > .today-screen .tc-l{ font:600 12px var(--sans) !important; color:rgba(241,240,235,.72) !important; margin-bottom:6px; }
+  #root > .today-screen .tc-v{ font-size:30px !important; }
+  #root > .today-screen .tc-v small{ font-size:15px !important; }
+  #root > .today-screen .tc-s{ margin-top:6px; font-size:12px !important; line-height:1.35 !important; color:rgba(241,240,235,.75) !important; }
+  #root > .today-screen .tc-bar{ margin-top:8px; }
+}
+
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
 .menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid var(--rule-2, rgba(241,240,235,.14)); background:radial-gradient(120% 70% at 50% 0%, rgba(228,72,59,.10), transparent 60%), linear-gradient(180deg, rgba(241,240,235,.05), rgba(241,240,235,.015)); box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), box-shadow .4s, border-color .4s; }
