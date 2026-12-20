@@ -2406,7 +2406,7 @@ const Foot = ({ visible = {}, phone = '', address = '', instagramUrl = '' }) => 
       </div>
       <div>
         <h4>Local stop</h4>
-        <p>Unleaded and diesel fuel 24/7, espresso, bait, tackle, ice, firewood, groceries, RV sites, and tent areas in Plain, Washington.</p>
+        <p>Unleaded, Non-Eth 91 and diesel fuel 24/7, espresso, bait, tackle, ice, firewood, groceries, RV sites, and tent areas in Plain, Washington.</p>
         <a href="/admin.html" className="footer-admin-link">Admin login</a>
       </div>
     </div>
