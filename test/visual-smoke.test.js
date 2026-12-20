@@ -52,7 +52,7 @@ test('public page keeps responsive shell, assets, and Instagram embed contract',
   assert.doesNotMatch(appJsx, /className="instagram-fallback"/);
   assert.match(appJsx, /visibleSections\.instagram && <Instagram/);
   assert.match(appJsx, /https:\/\/sandbox\.web\.squarecdn\.com\/v1\/square\.js/);
-  assert.match(appJsx, /const SquarePaymentForm = \(\{ session, onPay, onSuccess, onCancel \}\) =>/);
+  assert.match(appJsx, /const SquarePaymentForm = \(\{ session, onPay, onSuccess, onCancel, inline = false \}\) =>/);
   assert.match(appJsx, /\/bookings\/pay/);
   assert.match(appJsx, /applePay\(paymentRequest\)/);
   assert.match(appJsx, /googlePay\(paymentRequest\)/);

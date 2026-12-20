@@ -29,6 +29,7 @@ import {
   createSquareRefund,
   createSquareSupplementPayment,
   createSquareWebPayment,
+  squareRequest,
   listSquareCatalogItems,
   normalizeSquareCatalogItemsForInventory,
   verifySquareWebhookSignature,
@@ -957,6 +958,23 @@ export function createApiRouter({
       res.json({ ok: true, data: data ?? {} });
     } catch (error) {
       sendApiError(res, error, 'ADMIN_SETTINGS_UNAVAILABLE');
+    }
+  });
+
+  // Apple Pay only shows once Square has verified the domain (the file is at
+  // /.well-known/apple-developer-merchantid-domain-association). Owners can
+  // register a domain here instead of in the Square dashboard.
+  router.post('/admin/square/apple-pay-domain', async (req, res) => {
+    try {
+      requireAdminRole(req.adminUser, ['owner']);
+      const domain = String(req.body?.domain || 'www.midwayplain.com').trim().toLowerCase();
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw Object.assign(new Error('Enter a domain like www.midwayplain.com.'), { status: 400 });
+      const squareConfig = await squareProviderConfig();
+      const result = await squareRequest('/v2/apple-pay/domains', { method: 'POST', body: { domain_name: domain }, env: squareConfig, fetchImpl });
+      await resolvedStore.recordAuditLog?.({ action: 'square.apple_pay_domain', actor: req.adminUser, targetType: 'domain', targetId: domain, metadata: { status: result?.status || null } });
+      res.json({ ok: true, data: { domain, status: result?.status || 'VERIFIED' } });
+    } catch (error) {
+      sendApiError(res, error, 'APPLE_PAY_DOMAIN_FAILED');
     }
   });
 

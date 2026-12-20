@@ -2797,3 +2797,29 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
 .tc-l{ justify-content:center !important; gap:8px; width:100%; }
 .tc-v, .tc-s{ text-align:center !important; width:100%; }
 .tc-bar{ width:100% !important; }
+
+/* Several sites in one booking: the chosen sites as chips */
+.sp-picked{ display:grid; gap:8px; padding:14px 16px; border:1px solid var(--rule-2); border-radius:var(--ctl-r,12px); background:rgba(241,240,235,.03); }
+.sp-picked-l{ font:600 13px var(--sans); color:var(--mute); }
+.sp-picked-help{ margin:0; font:500 13px/1.4 var(--sans); color:var(--ink-2); }
+.sp-chips{ list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px; }
+.sp-chips li{ display:inline-flex; align-items:center; border:1px solid var(--rule-2); border-radius:999px; overflow:hidden; }
+.sp-chips li.on{ border-color:var(--ink); background:rgba(241,240,235,.08); }
+.sp-chip, .sp-chip-x{ border:0; background:none; color:var(--ink); cursor:pointer; font:700 14px var(--sans); }
+.sp-chip{ padding:8px 4px 8px 14px; }
+.sp-chip-x{ padding:8px 12px 8px 8px; color:var(--mute); font-size:16px; line-height:1; }
+.sp-chip-x:hover{ color:var(--oxide); }
+
+/* Payment, inside the booking panel */
+.wiz .q-pay .pay-total{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:14px 16px; border:1px solid var(--rule-2); border-radius:var(--ctl-r,12px); font:500 14px var(--sans); color:var(--ink-2); }
+.wiz .q-pay .pay-total strong{ font:800 22px var(--sans); color:var(--ink); }
+.wiz .q-pay .pay-wallets{ display:grid; gap:10px; }
+.wiz .q-pay .pay-wallets.two{ grid-template-columns:1fr 1fr; }
+.wiz .q-pay .pay-wallets[hidden]{ display:none; }
+.wiz .q-pay .apple-pay-button{ min-height:50px; border-radius:var(--ctl-r,12px) !important; margin:0; }
+.wiz .q-pay .google-pay-host{ min-height:50px; margin:0; border-radius:var(--ctl-r,12px); overflow:hidden; }
+.wiz .q-pay .pay-or{ text-align:center; font:600 13px var(--sans); color:var(--mute); }
+.wiz .q-pay .square-card-host{ margin:0; min-height:0; padding:4px 6px; border:1px solid var(--rule-2); border-radius:var(--ctl-r,12px); background:#F1F0EB; }
+.wiz .q-pay .pay-error{ color:var(--oxide); }
+.wiz .q-pay .pay-secure{ display:flex; align-items:center; justify-content:center; gap:8px; font-size:13px; }
+.wiz .q-pay .pay-secure svg{ width:16px; height:16px; }
