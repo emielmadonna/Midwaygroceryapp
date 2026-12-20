@@ -2855,3 +2855,8 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #find .find{ align-items:start; }
 }
 @media (min-width:861px){ html.snap-home #find .hours .h-row{ padding:9px 0; } }
+/* Desktop: the Today cards and ticker sit on the hero screen; on phones they keep their own screen */
+@media (min-width:861px){
+  html.snap-home #root > .today-screen{ min-height:0; padding-top:0; gap:0; scroll-snap-align:none; justify-content:flex-start; }
+  html.snap-home #root > header.hero{ min-height:0 !important; height:calc(100svh - var(--today-h, 340px)); }
+}
