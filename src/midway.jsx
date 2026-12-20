@@ -2487,7 +2487,13 @@ const useSectionPager = () => {
     html.classList.add('snap-home');
     let lastEvent = 0;
     let lockedUntil = 0;
-    const screens = () => [...document.querySelectorAll(SCREEN_SELECTOR)].filter(el => el.offsetHeight > 0);
+    // Desktop puts the Today cards on the hero screen (CSS turns their snap off), so skip them there.
+    const screens = () => [...document.querySelectorAll(SCREEN_SELECTOR)].filter(el => el.offsetHeight > 0 && getComputedStyle(el).scrollSnapAlign !== 'none');
+    // The hero shrinks by the Today block's height so both fit one desktop screen.
+    const today = document.querySelector('.today-screen');
+    const sizeToday = () => { if (today) html.style.setProperty('--today-h', `${today.offsetHeight}px`); };
+    const resize = 'ResizeObserver' in window ? new ResizeObserver(sizeToday) : null;
+    if (today) { sizeToday(); resize?.observe(today); }
     const blocked = () => document.body.style.overflow === 'hidden' || document.querySelector('.mmenu.open, .mmenu[aria-hidden="false"]');
     // Returns true when it moved the page (so the caller cancels the native scroll).
     const step = (dir) => {
@@ -2545,6 +2551,7 @@ const useSectionPager = () => {
     window.addEventListener('keydown', onKey);
     return () => {
       html.classList.remove('snap-home');
+      resize?.disconnect();
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);
     };
