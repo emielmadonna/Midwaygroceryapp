@@ -457,7 +457,7 @@ const TodayCards = ({ sites, bootstrap }) => {
       <div className="tc tc-fuel">
         <div className="tc-l">Fuel</div>
         <div className="tc-v"><em>{allDay ? '24/7' : 'Fuel'}</em></div>
-        <div className="tc-s">Unleaded, Non-Eth 91 &amp; Diesel. Pay at the pump, any hour.</div>
+        <div className="tc-s">Unleaded, Non-Eth 91 &amp; Diesel.<br />Pay at the pump, any hour.</div>
       </div>
       {bootstrap.featureFlags?.rvBooking && total > 0 && (
         <a className="tc tc-camp" href="#stay">
@@ -1776,7 +1776,7 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
             <h3>{switching ? 'Tap the pad you want to move to.' : 'Pick a site on the map.'}</h3>
             {switching
               ? <button type="button" className="sp-manage-btn" onClick={() => { setSwitching(false); setView('manage'); }}>Back to your stay</button>
-              : <><span className="sp-or">Already booked?</span><button type="button" className="sp-manage-btn" onClick={openManage}>Manage your booking</button></>}
+              : <><span className="sp-or">Or</span><button type="button" className="sp-manage-btn" onClick={openManage}>Manage your booking</button></>}
           </div>
 
           {selSite && (
