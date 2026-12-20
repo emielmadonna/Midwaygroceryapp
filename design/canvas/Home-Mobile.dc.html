@@ -1003,6 +1003,15 @@ body::before{ top:-50vh !important; bottom:-50vh !important; }
 /* Long sections scroll freely; the rest still snap one screen at a time. */
 html.snap-home.snap-free{ scroll-snap-type:y proximity; }
 
+/* Phones: the ribbon reads as the screen's left edge, so content gets the same gap from the
+   ribbon as from the right edge (lined up with the nav) instead of centring on the glass. */
+@media (max-width:860px){
+  .section, .today-cards, .foot{ padding-right:var(--pad) !important; }
+  .hero-redesign .hero-copy{ margin-right:0; }
+  .lp-wrap{ left:0; }
+}
+.menu-trigger::before{ content:""; flex:none; width:20px; height:20px; }
+@media (max-width:600px){ .menu-trigger::before{ width:15px; height:15px; } }
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
 #coffee{ align-items:center; text-align:center; }
 .menu-drop{ width:min(100%, 440px); margin:0 auto; border-radius:28px; border:1px solid transparent; background:transparent; box-shadow:none; overflow:clip; transition:width .6s cubic-bezier(.2,.8,.2,1), background .5s, border-color .5s, box-shadow .5s; }
@@ -1096,6 +1105,17 @@ html, body{ overflow-x:clip; }
 .tc-l{ justify-content:center !important; gap:8px; width:100%; }
 .tc-v, .tc-s{ text-align:center !important; width:100%; }
 .tc-bar{ width:100% !important; }
+
+/* ---- Phone: one gutter. Every container sits 20px from the ribbon and 20px from the right edge ---- */
+@media (max-width: 600px) {
+  .section, .today-cards, .foot, #root > .today-screen > .today-cards { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+  .hero-redesign .hero-copy { margin-right: 0 !important; }
+  #root > #top { padding-left: var(--pad) !important; padding-right: var(--pad) !important; }
+  /* Live cam: full container width, taller 4:5 frame on the pump and road */
+  #root #live .live-cam { width: 100%; max-width: none; margin-inline: 0; aspect-ratio: 4 / 5; }
+  #root #live .live-cam img { object-position: 58% 60%; }
+  #root #live .cam-meta { max-width: none; }
+}
 </style>
 </helmet>
 <div class="dc-body ">
