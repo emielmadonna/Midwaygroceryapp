@@ -25,14 +25,3 @@ ON CONFLICT (id) DO UPDATE
   SET public = true,
       file_size_limit = EXCLUDED.file_size_limit,
       allowed_mime_types = EXCLUDED.allowed_mime_types;
-
--- Google Business Profile sync bookkeeping (Phase 4).
-CREATE TABLE IF NOT EXISTS google_business_sync_runs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id TEXT NOT NULL DEFAULT 'midway',
-  direction TEXT NOT NULL CHECK (direction IN ('push', 'pull', 'check')),
-  status TEXT NOT NULL CHECK (status IN ('ok', 'changed', 'error', 'skipped')),
-  detail JSONB NOT NULL DEFAULT '{}'::jsonb,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS google_business_sync_runs_created_idx ON google_business_sync_runs (tenant_id, created_at DESC);

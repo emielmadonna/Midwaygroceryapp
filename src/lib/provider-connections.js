@@ -1471,7 +1471,7 @@ function providerEncryptionKey(env = process.env) {
   return crypto.createHash('sha256').update(secret).digest();
 }
 
-function encryptProviderSecret(value, env) {
+export function encryptProviderSecret(value, env) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', providerEncryptionKey(env), iv);
   const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
@@ -1479,7 +1479,7 @@ function encryptProviderSecret(value, env) {
   return `v1.${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
 }
 
-function decryptProviderSecret(value, env) {
+export function decryptProviderSecret(value, env) {
   const [version, ivRaw, tagRaw, encryptedRaw] = String(value || '').split('.');
   if (version !== 'v1' || !ivRaw || !tagRaw || !encryptedRaw) {
     throw providerError('PROVIDER_CREDENTIAL_INVALID', 'The saved OpenAI credential cannot be read.', 500);

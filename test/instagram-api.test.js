@@ -226,3 +226,14 @@ test('Instagram long-lived token exchange retries Meta JWT clock skew', async ()
   assert.equal(token.accessToken, 'ig-long-token');
   assert.equal(token.expiresAt, '2026-07-19T12:00:00.000Z');
 });
+
+test('a stored Instagram Login connection is not overridden by env defaults', async () => {
+  const { resolveInstagramConfig } = await import('../src/lib/midway-harness.js');
+  const stored = { accessToken: 'IGAA-stored', instagramUserId: '178', apiBaseUrl: 'https://graph.instagram.com' };
+  const env = { accessToken: 'EAAB-env', instagramUserId: '999', apiBaseUrl: 'https://graph.facebook.com', feedLimit: 9 };
+  const config = resolveInstagramConfig(stored, env);
+  assert.equal(config.accessToken, 'IGAA-stored');
+  assert.equal(config.apiBaseUrl, 'https://graph.instagram.com');
+  assert.equal(config.feedLimit, 9);
+  assert.equal(resolveInstagramConfig({}, env).accessToken, 'EAAB-env');
+});

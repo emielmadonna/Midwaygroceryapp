@@ -49,6 +49,7 @@ import { buildQuickBooksAuthUrl, quickbooksProviderConfigFromEnv } from '../lib/
 import { createQuickBooksService } from '../lib/quickbooks-service.js';
 import { createQuickBooksDailySales } from '../lib/quickbooks-daily-sales.js';
 import { registerQuickBooksTools } from '../lib/quickbooks-tools.js';
+import { createGoogleBusinessService, registerGoogleBusinessTools } from '../lib/google-business-service.js';
 
 export function createApiRouter({
   store = null,
@@ -150,18 +151,18 @@ export function createApiRouter({
   const quickbooksService = createQuickBooksService({ store: resolvedStore, env, fetchImpl });
   registerQuickBooksTools(toolRegistry, { quickbooksService, env });
   const siteContent = createSiteContentStore({ supabase, env, tenantId: resolvedStore.tenantId || 'midway' });
-  // Phase 4 replaces these with the Google Business Profile sync.
-  let googleHoursSync = null;
-  let googleFuelSync = null;
+  const googleBusiness = createGoogleBusinessService({ store: resolvedStore, siteContent, env, fetchImpl });
   const siteService = createSiteService({
     store: resolvedStore,
     providerConnections,
     siteContent,
     commandCenter,
-    onHoursChanged: input => googleHoursSync?.(input) ?? null,
-    onFuelChanged: input => googleFuelSync?.(input) ?? null,
+    // Website/chat edits go straight to Google Maps when it's connected.
+    onHoursChanged: () => googleBusiness.afterLocalHoursChange(),
+    onFuelChanged: input => googleBusiness.pushFuelTypes(input),
   });
   registerSiteTools(toolRegistry, { siteService });
+  registerGoogleBusinessTools(toolRegistry, { googleBusiness });
   const mcpServer = createMcpServer({ registry: toolRegistry, store: resolvedStore });
   const buildOpenAiProvider = async () => {
     const saved = await providerConnections.getProviderConfig('openai');
@@ -212,11 +213,26 @@ export function createApiRouter({
   router.get('/cron/instagram-refresh', runInstagramCronRefresh);
   router.post('/cron/instagram-refresh', runInstagramCronRefresh);
 
+  const runGoogleHoursCron = async (req, res) => {
+    try {
+      requireCronAuth(req, env);
+      const data = await googleBusiness.sync();
+      res.status(data.ok === false ? 502 : 200).json({ ok: data.ok !== false, data });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'GOOGLE_HOURS_CRON_FAILED', error.statusCode || 502);
+    }
+  };
+  router.get('/cron/google-hours-sync', runGoogleHoursCron);
+  router.post('/cron/google-hours-sync', runGoogleHoursCron);
+
   router.get('/health', async (_req, res) => {
-    const [square, openai, connectors] = await Promise.all([
+    const [square, openai, connectors, google, instagram, content] = await Promise.all([
       commandCenter.getSquareSnapshot(),
       providerConnections.getOpenAiStatus().catch(error => ({ status: 'error', errorMessage: error.message })),
       commandCenter.listConnectors().catch(error => [{ status: 'error', errorMessage: error.message }]),
+      googleBusiness.status().catch(error => ({ status: 'error', errorMessage: error.message })),
+      siteService.instagramStatus().catch(error => ({ status: 'error', errorMessage: error.message })),
+      siteContent.load().catch(() => null),
     ]);
     const persistenceReady = Boolean(supabase);
     const coreReady = persistenceReady && square.connected === true;
@@ -233,6 +249,11 @@ export function createApiRouter({
         vendorConnections: connectors.filter(connector => connector.status === 'connected').length,
         vendorConnectionErrors: connectors.filter(connector => connector.status === 'error').length,
       },
+      google: { ready: google.status === 'connected' && Boolean(google.locationName), status: google.status, lastSyncAt: google.lastSyncAt ?? null, errorMessage: google.errorMessage ?? null },
+      instagram: { ready: instagram.status === 'connected', status: instagram.status ?? null, postsOnSite: instagram.postsOnSite ?? 0 },
+      siteContent: { ready: siteContent.persistence !== 'unavailable', storage: siteContent.persistence ?? 'unknown' },
+      liveCam: { enabled: Boolean(content?.liveCam?.enabled && content?.liveCam?.url), provider: content?.liveCam?.provider ?? null },
+      cron: { authConfigured: Boolean(env.CRON_SECRET || env.MIDWAY_CRON_SECRET || env.VERCEL_CRON_SECRET) },
       checkedAt: new Date().toISOString(),
     };
     res.json({ ok: true, data });
@@ -957,6 +978,7 @@ export function createApiRouter({
       requireAdminRole(req.adminUser, ['owner']);
       const rows = Array.isArray(req.body?.hours) ? req.body.hours : [];
       const data = await resolvedStore.updateStoreHours?.(rows);
+      await googleBusiness.afterLocalHoursChange().catch(() => null);
       await resolvedStore.recordAuditLog?.({
         action: 'store_hours.update',
         actor: req.adminUser,
@@ -1129,6 +1151,27 @@ export function createApiRouter({
       sendApiError(res, error, error.code || 'AGENT_MESSAGES_FAILED', error.statusCode || 400);
     }
   });
+
+  // ─── Google Business Profile (Google Maps listing) ───────────────────────
+  const googleAction = (handler, code) => async (req, res) => {
+    try {
+      requireAdminRole(req.adminUser, code === 'status' ? undefined : ['owner']);
+      const data = await handler(req);
+      if (code !== 'status') {
+        await resolvedStore.recordAuditLog?.({ action: `provider.google_business.${code}`, actor: req.adminUser, targetType: 'provider_connection', targetId: 'google_business', metadata: {} });
+      }
+      res.json({ ok: true, data });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'GOOGLE_BUSINESS_FAILED', error.statusCode || 400);
+    }
+  };
+  router.get('/admin/providers/google-business', googleAction(() => googleBusiness.status(), 'status'));
+  router.post('/admin/providers/google-business/oauth/start', googleAction(req => googleBusiness.startAuth({ redirectUri: req.body?.redirectUri }), 'oauth_start'));
+  router.post('/admin/providers/google-business/oauth/callback', googleAction(req => googleBusiness.completeAuth({ code: req.body?.code, state: req.body?.state, redirectUri: req.body?.redirectUri, actor: req.adminUser }), 'oauth_complete'));
+  router.post('/admin/providers/google-business/location', googleAction(req => googleBusiness.selectLocation({ locationName: req.body?.locationName, actor: req.adminUser }), 'select_location'));
+  router.post('/admin/providers/google-business/sync', googleAction(() => googleBusiness.sync(), 'sync'));
+  router.post('/admin/providers/google-business/push-fuel', googleAction(async () => googleBusiness.pushFuelTypes({ fuel: (await siteContent.load()).fuel }), 'push_fuel'));
+  router.delete('/admin/providers/google-business', googleAction(req => googleBusiness.disconnect({ actor: req.adminUser }), 'disconnect'));
 
   // ─── Website content (photos, holiday hours, banner, live cam, copy) ─────
   router.get('/admin/site-content', async (req, res) => {
