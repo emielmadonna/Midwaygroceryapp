@@ -37,11 +37,21 @@ export function defaultSiteContent() {
 export function createSiteContentStore({ supabase = null, tenantId = 'midway', locationId = 'plain', env = process.env, now = () => new Date(), cacheMs = 15000 } = {}) {
   let memory = defaultSiteContent();
   let persistence = supabase ? 'supabase' : 'memory';
+  let unavailableAt = 0;
   let cache = null;
+  // A missing table is re-checked every few minutes, so running the migration
+  // takes effect without waiting for the server to restart.
+  const RETRY_MS = 5 * 60 * 1000;
+  const unavailable = () => {
+    if (persistence !== 'unavailable') return false;
+    if (now().getTime() - unavailableAt < RETRY_MS) return true;
+    persistence = 'supabase';
+    return false;
+  };
   const bucket = env.SITE_MEDIA_BUCKET || SITE_MEDIA_BUCKET;
 
   async function load({ fresh = false } = {}) {
-    if (!supabase || persistence === 'unavailable') return normalizeSiteContent(memory);
+    if (!supabase || unavailable()) return normalizeSiteContent(memory);
     if (!fresh && cache && now().getTime() - cache.at < cacheMs) return cache.value;
     const { data, error } = await supabase
       .from('site_content')
@@ -51,7 +61,7 @@ export function createSiteContentStore({ supabase = null, tenantId = 'midway', l
       .maybeSingle();
     if (error) {
       if (isMissingTable(error)) {
-        persistence = 'unavailable';
+        persistence = 'unavailable'; unavailableAt = now().getTime();
         console.warn('[SiteContent] site_content table is missing; run supabase_site_content_migration.sql. Using memory.');
         return normalizeSiteContent(memory);
       }
@@ -64,7 +74,7 @@ export function createSiteContentStore({ supabase = null, tenantId = 'midway', l
 
   async function save(next, actor) {
     const value = normalizeSiteContent({ ...next, updatedAt: now().toISOString(), updatedBy: actor?.email || actor?.id || null });
-    if (!supabase || persistence === 'unavailable') {
+    if (!supabase || unavailable()) {
       memory = value;
       return value;
     }
@@ -78,7 +88,7 @@ export function createSiteContentStore({ supabase = null, tenantId = 'midway', l
     }, { onConflict: 'tenant_id,location_id' });
     if (error) {
       if (isMissingTable(error)) {
-        persistence = 'unavailable';
+        persistence = 'unavailable'; unavailableAt = now().getTime();
         memory = value;
         return value;
       }
