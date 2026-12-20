@@ -200,7 +200,10 @@ function App() {
         setConversations([created]);
       }
       setActiveConversationId(nextConversationId);
-      if (nextConversationId) setMessages(await api(`/admin/agent/conversations/${encodeURIComponent(nextConversationId)}/messages`));
+      if (nextConversationId) {
+        setMessages(await api(`/admin/agent/conversations/${encodeURIComponent(nextConversationId)}/messages`));
+        loadPending(nextConversationId);
+      }
     } catch (refreshError) {
       if (refreshError.status === 401) logout();
       else setError(refreshError.message);
@@ -277,9 +280,15 @@ function App() {
     requestAnimationFrame(() => document.querySelector('.cc-composer textarea')?.focus());
   };
 
+  const loadPending = conversationId => api(`/admin/agent/conversations/${encodeURIComponent(conversationId)}/pending`)
+    .then(pending => setPendingConfirmation(pending || null))
+    .catch(() => {});
+
   const loadConversation = async conversationId => {
     setActiveConversationId(conversationId);
+    setPendingConfirmation(null);
     setMessages(await api(`/admin/agent/conversations/${encodeURIComponent(conversationId)}/messages`));
+    loadPending(conversationId);
   };
 
   const newConversation = async () => {

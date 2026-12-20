@@ -5,6 +5,7 @@ import { createAdminAuthService, requireAdminRole } from '../lib/admin-auth.js';
 import { createAgent } from '../lib/agent.js';
 import { createAgentConversationStore } from '../lib/agent-conversations.js';
 import { createOpenAiProvider } from '../lib/ai-providers/openai-provider.js';
+import { createSiteService, registerSiteTools } from '../lib/site-tools.js';
 import { createApiTokenService } from '../lib/api-tokens.js';
 import { createCommandCenterService } from '../lib/command-center-service.js';
 import { registerCommandCenterTools } from '../lib/command-center-tools.js';
@@ -147,19 +148,25 @@ export function createApiRouter({
   registerXeroTools(toolRegistry, { xeroService, env });
   const quickbooksService = createQuickBooksService({ store: resolvedStore, env, fetchImpl });
   registerQuickBooksTools(toolRegistry, { quickbooksService, env });
+  const siteService = createSiteService({ store: resolvedStore, providerConnections });
+  registerSiteTools(toolRegistry, { siteService });
   const mcpServer = createMcpServer({ registry: toolRegistry, store: resolvedStore });
+  const buildOpenAiProvider = async () => {
+    const saved = await providerConnections.getProviderConfig('openai');
+    return createOpenAiProvider({
+      env: {
+        ...env,
+        OPENAI_API_KEY: saved.apiKey || env.OPENAI_API_KEY,
+        OPENAI_MODEL: saved.model || env.OPENAI_MODEL,
+        OPENAI_REASONING_EFFORT: saved.reasoningEffort || env.OPENAI_REASONING_EFFORT,
+      },
+      fetchImpl,
+    });
+  };
   const aiProvider = {
     name: 'openai',
     async runTurn(input) {
-      const saved = await providerConnections.getProviderConfig('openai');
-      return createOpenAiProvider({
-        env: {
-          ...env,
-          OPENAI_API_KEY: saved.apiKey || env.OPENAI_API_KEY,
-          OPENAI_MODEL: saved.model || env.OPENAI_MODEL,
-          OPENAI_REASONING_EFFORT: saved.reasoningEffort || env.OPENAI_REASONING_EFFORT,
-        },
-      }).runTurn(input);
+      return (await buildOpenAiProvider()).runTurn(input);
     },
   };
   const agent = createAgent({ provider: aiProvider, registry: toolRegistry, store: resolvedStore });
@@ -1107,6 +1114,17 @@ export function createApiRouter({
     }
   });
 
+  router.get('/admin/agent/conversations/:id/pending', async (req, res) => {
+    try {
+      resolvedStore.requireFeature?.('ai.command_box', { role: req.adminUser.role });
+      requireAdminRole(req.adminUser);
+      const persisted = await agentStore.listMessages({ conversationId: req.params.id });
+      res.json({ ok: true, data: derivePendingConfirmation(persisted, toolRegistry) });
+    } catch (error) {
+      sendApiError(res, error, error.code || 'AGENT_PENDING_FAILED', error.statusCode || 400);
+    }
+  });
+
   const runAdminAgentTurn = async (req, { onEvent } = {}) => {
       resolvedStore.requireFeature?.('ai.command_box', { role: req.adminUser.role });
       requireAdminRole(req.adminUser);
@@ -1121,6 +1139,12 @@ export function createApiRouter({
       const persisted = await agentStore.listMessages({ conversationId });
       const conversationMessages = persisted.map(toAgentMessage);
       const newMessages = [];
+      // Approvals run what the MODEL asked for, as stored on the server — never
+      // a tool name or arguments sent back by the browser. This also lets an
+      // approval survive a page reload.
+      const trustedPending = pendingConfirmation || Object.keys(confirmations || {}).length
+        ? derivePendingConfirmation(persisted, toolRegistry)
+        : null;
 
       // "Keep reading" continuation: if the owner asks to continue a big file
       // that was only partially attached, re-attach the next page range from
@@ -1221,7 +1245,7 @@ export function createApiRouter({
       const result = await agent.runTurn({
         messages: conversationMessages,
         actor: req.adminUser,
-        pendingConfirmation,
+        pendingConfirmation: trustedPending,
         confirmations,
         onEvent,
       });
@@ -1306,7 +1330,8 @@ export function createApiRouter({
       const data = await runAdminAgentTurn(req);
       res.json({ ok: true, data });
     } catch (error) {
-      sendApiError(res, error, error.code || 'AGENT_TURN_FAILED', error.statusCode || 500);
+      const friendly = explainAgentError(error);
+      sendApiError(res, friendly, friendly.code, friendly.statusCode);
     }
   });
 
@@ -1330,11 +1355,8 @@ export function createApiRouter({
       const data = await runAdminAgentTurn(req, { onEvent: writeEvent });
       writeEvent({ type: 'done', data });
     } catch (error) {
-      writeEvent({
-        type: 'error',
-        code: error.code || 'AGENT_TURN_FAILED',
-        message: error.message || 'Midway could not finish that request.',
-      });
+      const friendly = explainAgentError(error);
+      writeEvent({ type: 'error', code: friendly.code, message: friendly.message });
     } finally {
       if (open && !res.writableEnded) res.end();
     }
@@ -2025,7 +2047,18 @@ export function createApiRouter({
     try {
       resolvedStore.requireFeature?.('core.provider_adapters', { role: req.adminUser.role });
       requireAdminRole(req.adminUser, ['owner']);
-      const data = await providerConnections.testOpenAiConnection();
+      const keyCheck = await providerConnections.testOpenAiConnection();
+      let chatCheck;
+      try {
+        const provider = await buildOpenAiProvider();
+        chatCheck = await provider.checkChat({ tools: toolRegistry.list({ actor: req.adminUser, store: resolvedStore }) });
+      } catch (error) {
+        const failure = new Error(`The key works, but a real assistant request failed: ${error.message}`);
+        failure.code = 'OPENAI_CHAT_FAILED';
+        failure.statusCode = 502;
+        throw failure;
+      }
+      const data = { ...keyCheck, chatVerified: true, toolCount: chatCheck.toolCount };
       await resolvedStore.recordAuditLog?.({
         action: 'provider.openai.test',
         actor: req.adminUser,
@@ -2987,6 +3020,34 @@ function traceToPersistedMessages(trace = []) {
   return messages;
 }
 
+// The destructive calls the model asked for in its most recent response that
+// have no result yet, rebuilt from persisted history.
+export function derivePendingConfirmation(persisted = [], registry) {
+  const answered = new Set(persisted.filter(m => m.role === 'tool' && m.toolCallId).map(m => m.toolCallId));
+  for (let index = persisted.length - 1; index >= 0; index -= 1) {
+    const message = persisted[index];
+    if (message.role === 'user') return null;
+    if (message.role !== 'assistant' || !Array.isArray(message.toolCalls) || !message.toolCalls.length) continue;
+    const batch = message.toolCalls
+      .filter(call => !answered.has(call.id))
+      .map(call => ({ call, tool: registry.get(call.name) }))
+      .filter(({ tool }) => tool?.sideEffect === 'destructive')
+      .map(({ call, tool }) => ({
+        toolCallId: call.id,
+        toolName: tool.name,
+        arguments: typeof call.arguments === 'string' ? safeParseJson(call.arguments) : (call.arguments ?? {}),
+        description: tool.description,
+      }));
+    if (!batch.length) return null;
+    return { ...batch[0], sideEffect: 'destructive', batch, count: batch.length };
+  }
+  return null;
+}
+
+function safeParseJson(value) {
+  try { return JSON.parse(value); } catch { return {}; }
+}
+
 function compactToolResult(result) {
   try {
     const text = JSON.stringify(result);
@@ -3199,4 +3260,31 @@ async function refundBookingRecord(store, input) {
     refund: input.refund,
     actor: input.actor,
   });
+}
+
+// Turn raw provider/database failures into something the owner can act on.
+export function explainAgentError(error = {}) {
+  const status = Number(error.status || error.statusCode || 0);
+  const raw = String(error.error?.message || error.message || '').trim();
+  const make = (code, message, statusCode = 502) => {
+    const friendly = new Error(message);
+    friendly.code = code;
+    friendly.statusCode = statusCode;
+    return friendly;
+  };
+  if (error.code === 'AI_PROVIDER_UNAVAILABLE') return make(error.code, raw, 503);
+  if (/jwt issued at future/i.test(raw)) {
+    return make('STORE_DATABASE_BUSY', 'The store database had a brief hiccup. Please send that again.', 503);
+  }
+  const fromOpenAi = error.constructor?.name?.endsWith('Error') && ('status' in error) && ('error' in error || 'headers' in error);
+  if (fromOpenAi || /openai/i.test(raw)) {
+    if (status === 401) return make('OPENAI_KEY_REJECTED', 'OpenAI rejected the API key. Paste a new key under Connections → Assistant brain.', 503);
+    if (status === 404) return make('OPENAI_MODEL_UNAVAILABLE', `The selected AI model is not available on this OpenAI key. Pick another model under Connections → Assistant brain. (${raw})`, 503);
+    if (status === 429) return make('OPENAI_RATE_LIMITED', /quota|billing/i.test(raw)
+      ? 'The OpenAI account is out of credit. Add billing at platform.openai.com, then try again.'
+      : 'OpenAI is rate-limiting requests right now. Wait a moment and try again.', 503);
+    if (status === 400) return make('OPENAI_REQUEST_REJECTED', `OpenAI rejected the request: ${raw}`, 502);
+    if (status >= 500) return make('OPENAI_UNAVAILABLE', 'OpenAI is having trouble right now. Try again in a minute.', 503);
+  }
+  return make(error.code || 'AGENT_TURN_FAILED', raw || 'Midway could not finish that request.', status || 500);
 }

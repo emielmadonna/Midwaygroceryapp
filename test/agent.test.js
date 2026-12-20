@@ -271,3 +271,37 @@ test('denying a batch refuses every call in it', async () => {
   assert.deepEqual(canceled, []);
   assert.equal(result.trace.filter(t => t.type === 'tool_denied').length, 2, 'every batched call records a denial');
 });
+
+test('agent errors are explained in plain English', async () => {
+  const { explainAgentError } = await import('../src/api/routes.js');
+  class AuthenticationError extends Error { constructor() { super('401 Incorrect API key provided'); this.status = 401; this.error = { message: 'Incorrect API key provided' }; } }
+  class BadRequestError extends Error { constructor() { super('400 Invalid schema for function'); this.status = 400; this.error = { message: 'Invalid schema for function' }; } }
+  assert.equal(explainAgentError(new AuthenticationError()).code, 'OPENAI_KEY_REJECTED');
+  assert.match(explainAgentError(new BadRequestError()).message, /Invalid schema/);
+  assert.equal(explainAgentError(new Error('JWT issued at future')).code, 'STORE_DATABASE_BUSY');
+  const unavailable = Object.assign(new Error('not connected'), { code: 'AI_PROVIDER_UNAVAILABLE' });
+  assert.equal(explainAgentError(unavailable).statusCode, 503);
+});
+
+test('pending approvals are rebuilt from stored history, not from the browser', async () => {
+  const { derivePendingConfirmation } = await import('../src/api/routes.js');
+  const tools = {
+    delete_square_item: { name: 'delete_square_item', sideEffect: 'destructive', description: 'Delete' },
+    list_inventory: { name: 'list_inventory', sideEffect: 'read', description: 'List' },
+  };
+  const registry = { get: name => tools[name] };
+  const history = [
+    { role: 'user', content: 'delete the old chips' },
+    { role: 'assistant', content: '', toolCalls: [
+      { id: 'c1', name: 'list_inventory', arguments: {} },
+      { id: 'c2', name: 'delete_square_item', arguments: '{"itemId":"chips"}' },
+    ] },
+    { role: 'tool', toolCallId: 'c1', content: '{"ok":true}' },
+  ];
+  const pending = derivePendingConfirmation(history, registry);
+  assert.equal(pending.toolCallId, 'c2');
+  assert.deepEqual(pending.arguments, { itemId: 'chips' });
+  assert.equal(pending.count, 1);
+  assert.equal(derivePendingConfirmation([...history, { role: 'user', content: 'never mind' }], registry), null);
+  assert.equal(derivePendingConfirmation([...history, { role: 'tool', toolCallId: 'c2', content: '{}' }], registry), null);
+});

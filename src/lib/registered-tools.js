@@ -6,20 +6,21 @@ export function registerCoreTools(registry, { store, bookingActions = null } = {
 
   registry.register({
     name: 'list_settings',
-    description: 'Read the current public site and business settings (phone, address, hours of operation, theme, instagram, etc).',
+    description: 'Read the current public site and business settings (phone, address, weekly store hours, theme, instagram, sections).',
     requiredScope: 'read',
     requiredFlag: 'core.tenant_config',
     sideEffect: 'read',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     handler: async () => {
       const data = await store.getAdminSettings({ featureFlags: store.flags?.() ?? {}, refresh: true });
-      return data;
+      const hours = await store.listStoreHours?.().catch(() => null);
+      return hours ? { ...data, hours } : data;
     },
   });
 
   registry.register({
     name: 'update_settings',
-    description: 'Update business profile fields (name, brand, phone, email, address, timezone, theme, instagram handle/url) and dynamic public sections.',
+    description: 'Update business profile fields (name, brand, phone, email, address, timezone, theme, instagram handle/url). To change one website section use update_site_section instead; passing publicSite.sections here REPLACES every section.',
     requiredScope: 'owner',
     requiredFlag: 'core.tenant_config',
     sideEffect: 'mutation',

@@ -980,8 +980,13 @@ test('owner can securely add, test, and remove the OpenAI key from store setting
     env,
     store,
     fetchImpl: async (url, options = {}) => {
-      requests.push({ url: String(url), authorization: options.headers?.Authorization });
-      return new Response(JSON.stringify({ id: 'gpt-5.6-terra', object: 'model' }), {
+      const headers = new Headers(options.headers || {});
+      const body = options.body ? JSON.parse(options.body) : null;
+      requests.push({ url: String(url), authorization: headers.get('Authorization'), body });
+      const payload = String(url).endsWith('/responses')
+        ? { id: 'resp_test', object: 'response', model: 'gpt-5.6-terra', status: 'completed', output: [] }
+        : { id: 'gpt-5.6-terra', object: 'model' };
+      return new Response(JSON.stringify(payload), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -1024,8 +1029,15 @@ test('owner can securely add, test, and remove the OpenAI key from store setting
     });
     assert.equal(checked.status, 200);
     assert.equal(checked.body.data.connected, true);
-    assert.equal(requests.at(-1).url.endsWith('/models/gpt-5.6-terra'), true);
-    assert.equal(requests.at(-1).authorization, `Bearer ${apiKey}`);
+    assert.equal(checked.body.data.chatVerified, true);
+    const modelCheck = requests.find(request => request.url.endsWith('/models/gpt-5.6-terra'));
+    assert.equal(modelCheck.authorization, `Bearer ${apiKey}`);
+    // The check sends a real Responses request with every tool, non-strict.
+    const chatCheck = requests.at(-1);
+    assert.equal(chatCheck.url.endsWith('/responses'), true);
+    assert.equal(chatCheck.authorization, `Bearer ${apiKey}`);
+    assert.ok(chatCheck.body.tools.length > 10);
+    assert.ok(chatCheck.body.tools.every(tool => tool.strict === false));
 
     const removed = await api(server, '/api/admin/providers/openai', {
       method: 'DELETE',
