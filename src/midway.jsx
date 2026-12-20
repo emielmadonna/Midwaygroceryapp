@@ -1085,7 +1085,7 @@ const SitePlan = ({ sel, setSel, sites }) => {
 };
 
 // ─── Hookup booking ──────────────────────────────────────────────────────
-const SquarePaymentForm = ({ session, onPay, onSuccess, onCancel }) => {
+const SquarePaymentForm = ({ session, onPay, onSuccess, onCancel, inline = false }) => {
   const cardContainerId = useMemo(() => `square-card-${session.bookingCode}`, [session.bookingCode]);
   const googlePayContainerId = useMemo(() => `google-pay-${session.bookingCode}`, [session.bookingCode]);
   const [card, setCard] = useState(null);
@@ -1197,6 +1197,39 @@ const SquarePaymentForm = ({ session, onPay, onSuccess, onCancel }) => {
       setBusy(false);
     }
   };
+
+  if (inline) {
+    const wallets = Boolean(applePay || googlePay);
+    return (
+      <section className="q q-pay">
+        <h3>Payment</h3>
+        <div className="pay-total">
+          <span>{formatSiteList(session.sites || [session.site])} · {session.nights} night{session.nights === 1 ? '' : 's'}</span>
+          <strong>{amount}</strong>
+        </div>
+        {isPaymentLink ? (
+          <button className="wiz-next" type="button" onClick={() => { window.location.href = checkoutUrl; }}>Open secure Square checkout →</button>
+        ) : (
+          <>
+            <div className={`pay-wallets${applePay && googlePay ? ' two' : ''}`} hidden={!wallets}>
+              {applePay && (
+                <button className="apple-pay-button" type="button" aria-label={`Pay ${amount} with Apple Pay`} onClick={() => submitPayment(applePay, 'Apple Pay')} disabled={busy} />
+              )}
+              <div id={googlePayContainerId} className={`google-pay-host${googlePay ? '' : ' hidden'}`} onClick={() => googlePay && submitPayment(googlePay, 'Google Pay')} />
+            </div>
+            {wallets && <div className="pay-or">or pay with card</div>}
+            <div id={cardContainerId} className="square-card-host" />
+            {error && <p className="q-help pay-error" aria-live="polite">{error}</p>}
+            <button className="wiz-next" type="button" onClick={() => submitPayment(card, 'Card')} disabled={busy || !card}>
+              {busy ? 'Processing…' : card ? `Pay ${amount}` : 'Loading secure form…'}
+            </button>
+          </>
+        )}
+        <p className="q-help pay-secure"><SquareMark /> Secured by Square. Your site is held while you pay.</p>
+        <button className="wiz-back" type="button" onClick={onCancel} disabled={busy}>Back</button>
+      </section>
+    );
+  }
 
   return (
     <div className="modal-bg" onClick={onCancel}>
@@ -1649,6 +1682,7 @@ const ManageFlow = ({ sites, address, phone: storePhone, onClose, onSwitchSite, 
 
 const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, onPay, onDriverLicenseUpload, onReleaseHold, onDateRangeChange, onRefresh }) => {
   const [sel, setSel] = useState([]);
+  const [focusId, setFocusId] = useState(null);
   const [view, setView] = useState('idle'); // idle | info | form | manage
   const [stepIndex, setStepIndex] = useState(0);
   const [arr, setArr] = useState(dateInput(1));
@@ -1674,11 +1708,16 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
 
   const STEPS = ['dates', 'setup', 'review', 'guest', 'rules', 'pay'];
   const step = STEPS[stepIndex];
-  const selSite = sites.find(s => s.id === sel[0]) || null;
+  // Several sites can be booked together: tap more pads on the map.
+  const selSites = sel.map(id => sites.find(s => s.id === id)).filter(Boolean);
+  const selSite = selSites.find(s => s.id === focusId) || selSites[selSites.length - 1] || null;
+  const multi = selSites.length > 1;
+  const allTents = selSites.length > 0 && selSites.every(s => s.type === 'tent');
+  const sitesLabel = multi ? `${selSites.length} sites` : (selSite ? siteLong(selSite) : '');
   const info = SITE_TYPE_INFO[siteTypeKey(selSite)];
   const nights = nightsBetween(arr, dep);
   const vehicleCount = clamp(vehicles, 1, 6);
-  const totalCents = (selSite?.nightlyPriceCents || 0) * Math.max(1, nights) + Math.max(0, vehicleCount - 1) * 1000;
+  const totalCents = selSites.reduce((sum, s) => sum + (s.nightlyPriceCents || 0), 0) * Math.max(1, nights) + Math.max(0, vehicleCount - 1) * 1000;
 
   useEffect(() => { if (arr && dep) onDateRangeChange?.(arr, dep); }, [arr, dep]);
 
@@ -1691,12 +1730,21 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
       if (site && !site.taken) { setSwitchTarget(site); setSwitching(false); setView('manage'); }
       return;
     }
-    setSel(id ? [id] : []);
-    setView(id ? 'info' : 'idle');
+    const removed = sel.find(x => !ids.includes(x)) || null;
+    const nextSel = id ? [...sel, id] : sel.filter(x => x !== removed);
+    setSel(nextSel);
+    setFocusId(id || nextSel[nextSel.length - 1] || null);
+    setView(nextSel.length ? 'info' : 'idle');
     if (id && window.innerWidth < 861) setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 0);
   };
-  const close = () => { setSel([]); setView('idle'); setSwitching(false); };
-  const openManage = () => { setSel([]); setSwitchTarget(null); setView('manage'); };
+  const removeSite = id => {
+    const nextSel = sel.filter(x => x !== id);
+    setSel(nextSel);
+    setFocusId(nextSel[nextSel.length - 1] || null);
+    if (!nextSel.length) setView('idle');
+  };
+  const close = () => { setSel([]); setFocusId(null); setView('idle'); setSwitching(false); };
+  const openManage = () => { setSel([]); setFocusId(null); setSwitchTarget(null); setView('manage'); };
   useEffect(() => {
     const onHash = e => {
       const a = e.target.closest?.('a[href="#manage"], a[href="/#manage"]');
@@ -1712,24 +1760,24 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
 
   useEffect(() => {
     setSquareQuote(null); setQuoteError('');
-    if (step !== 'pay' || !selSite || !nights) return undefined;
+    if (step !== 'pay' || !selSites.length || !nights) return undefined;
     let cancelled = false;
-    api('/bookings/quote', { method: 'POST', body: JSON.stringify({ siteId: selSite.id, siteIds: [selSite.id], startDate: arr, endDate: dep, guests: heads, vehicles: vehicleCount }) })
+    api('/bookings/quote', { method: 'POST', body: JSON.stringify({ siteId: sel[0], siteIds: sel, startDate: arr, endDate: dep, guests: heads, vehicles: vehicleCount }) })
       .then(q => { if (!cancelled) setSquareQuote(q); })
       .catch(err => { if (!cancelled) setQuoteError(err.message || 'Could not get the total from Square.'); });
     return () => { cancelled = true; };
-  }, [step, selSite?.id, arr, dep, heads, vehicleCount]);
+  }, [step, sel.join(','), arr, dep, heads, vehicleCount]);
 
   const guestReady = Boolean(guest.name.trim() && guest.phone.trim() && /@/.test(guest.email) && driverLicenseFile);
   const show = i => { setError(''); if (i < 0) { setView('info'); return; } setStepIndex(clamp(i, 0, STEPS.length - 1)); };
-  const rigLabel = rig || (selSite?.type === 'tent' ? 'Tent' : '');
+  const rigLabel = rig || (allTents ? 'Tent' : '');
 
   const confirm = async () => {
-    if (busy || !selSite) return;
+    if (busy || !selSites.length) return;
     setBusy(true); setError('');
     try {
       const checkout = await onCheckout({
-        siteId: selSite.id, siteIds: [selSite.id], startDate: arr, endDate: dep, guests: heads, vehicles: vehicleCount,
+        siteId: sel[0], siteIds: sel, startDate: arr, endDate: dep, guests: heads, vehicles: vehicleCount,
         rig: RIG_VALUE[rigLabel] || rigLabel || 'Tent',
         customer: { ...guest, waiverAccepted, marketingConsent: true, reminderConsent: true, quietHoursAccepted },
       });
@@ -1738,7 +1786,7 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
         await onDriverLicenseUpload(checkout.bookingCode, driverLicenseFile);
         setLicenseStatus('');
       }
-      setPaymentSession({ ...checkout, site: selSite, sites: [selSite], guest, arr, dep, nights, rig: rigLabel, heads });
+      setPaymentSession({ ...checkout, site: selSites[0], sites: selSites, guest, arr, dep, nights, rig: rigLabel, heads });
     } catch (err) {
       setError(err.message || 'Checkout is unavailable right now.');
     } finally { setBusy(false); }
@@ -1753,7 +1801,7 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
 
   const reviewRows = [
     ['Dates', `${shortDay(arr)} – ${shortDay(dep)} · ${nights} night${nights === 1 ? '' : 's'}`, 0],
-    ['Site', selSite ? siteLong(selSite) : '—', -1],
+    [multi ? 'Sites' : 'Site', selSites.length ? selSites.map(siteName).join(', ') : '—', -1],
     ['Bringing', rigLabel || '—', 1],
   ];
 
@@ -1794,14 +1842,30 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
                 })}
               </ul>
               <p className="sp-note">{info.n}{selSite.nightlyPriceCents ? ` ${money(selSite.nightlyPriceCents)}/night.` : ''}{selSite.type !== 'tent' && selSite.maxRvLengthFeet ? ` Fits rigs up to ${selSite.maxRvLengthFeet} ft.` : ''}</p>
-              <button type="button" className="sp-book" onClick={() => { show(0); setView('form'); }}>Book site <span className="sp-book-n">{siteName(selSite)}</span> →</button>
+              <div className="sp-picked">
+                <div className="sp-picked-l">{multi ? 'Booking together' : 'Booking more than one?'}</div>
+                {multi && (
+                  <ul className="sp-chips">
+                    {selSites.map(s => (
+                      <li key={s.id} className={s.id === selSite.id ? 'on' : ''}>
+                        <button type="button" className="sp-chip" onClick={() => setFocusId(s.id)}>{siteName(s)}</button>
+                        <button type="button" className="sp-chip-x" aria-label={`Remove ${siteLong(s)}`} onClick={() => removeSite(s.id)}>×</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="sp-picked-help">Tap more open sites on the map to add them.</p>
+              </div>
+              <button type="button" className="sp-book" onClick={() => { show(0); setView('form'); }}>
+                {multi ? <>Book <span className="sp-book-n">{selSites.length} sites</span> →</> : <>Book site <span className="sp-book-n">{siteName(selSite)}</span> →</>}
+              </button>
             </div>
           )}
 
           {selSite && (
             <div className="sp-form">
               <div className="sp-head">
-                <button type="button" className="sp-back" onClick={() => setView('info')}>‹ <span className="sp-head-n">{siteLong(selSite)}</span></button>
+                <button type="button" className="sp-back" onClick={() => setView('info')}>‹ <span className="sp-head-n">{sitesLabel}</span></button>
                 <button type="button" className="sp-x" aria-label="Close" onClick={close}>×</button>
               </div>
               <div className="wiz-bar"><i style={{ width: `${((stepIndex + 1) / STEPS.length) * 100}%` }} /></div>
@@ -1812,7 +1876,7 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
                   <RangeCalendar start={arr} end={dep} picking={picking} setPicking={setPicking} onPick={(a, b) => { setArr(a); setDep(b); }} />
                   <div className="cal-foot">
                     <p className="q-help q-nights">{dep ? `${nights} night${nights === 1 ? '' : 's'}` : 'Now tap your leave date.'}</p>
-                    <button className="wiz-next" type="button" disabled={!nights} onClick={() => show(selSite.type === 'tent' ? 2 : 1)}>Next</button>
+                    <button className="wiz-next" type="button" disabled={!nights} onClick={() => show(allTents ? 2 : 1)}>Next</button>
                   </div>
                 </section>
               )}
@@ -1834,7 +1898,7 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
                   <div className="wiz-row"><span>Vehicles <small>1 included, $10 each extra</small></span><Stepper value={vehicles} min={1} max={6} label="vehicles" onChange={setVehicles} /></div>
                   <div className="wiz-row"><span>People</span><Stepper value={heads} min={1} max={8} label="people" onChange={setHeads} /></div>
                   <button className="wiz-done" type="button" onClick={() => show(3)}>Continue</button>
-                  <button className="wiz-back" type="button" onClick={() => show(selSite.type === 'tent' ? 0 : 1)}>Back</button>
+                  <button className="wiz-back" type="button" onClick={() => show(allTents ? 0 : 1)}>Back</button>
                 </section>
               )}
               {step === 'guest' && (
@@ -1860,7 +1924,21 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
                   <button className="wiz-back" type="button" onClick={() => show(3)}>Back</button>
                 </section>
               )}
-              {step === 'pay' && (
+              {step === 'pay' && paymentSession && (
+                <SquarePaymentForm
+                  inline
+                  session={paymentSession}
+                  onPay={onPay}
+                  onCancel={cancelPaymentSession}
+                  onSuccess={paid => {
+                    setPaymentSession(null);
+                    setConfirmed({ ...paymentSession, booking: paid.booking, payment: paid.payment });
+                    close();
+                    onRefresh?.();
+                  }}
+                />
+              )}
+              {step === 'pay' && !paymentSession && (
                 <section className="q">
                   <h3>Pay and reserve</h3>
                   <dl className="wiz-review">
@@ -1923,19 +2001,6 @@ const Stay = ({ sites, fuelPrices = [], phone = '', address = '', onCheckout, on
             {phone && <a className="modal-call" href={telHref(phone)}>Call with questions →</a>}
           </div>
         </div>
-      )}
-      {paymentSession && (
-        <SquarePaymentForm
-          session={paymentSession}
-          onPay={onPay}
-          onCancel={cancelPaymentSession}
-          onSuccess={paid => {
-            setPaymentSession(null);
-            setConfirmed({ ...paymentSession, booking: paid.booking, payment: paid.payment });
-            close();
-            onRefresh?.();
-          }}
-        />
       )}
     </section>
   );
