@@ -269,6 +269,20 @@ body,body *,body *::before,body *::after{letter-spacing: -0.01em !important; fon
 .lp-faq p{margin-top: 10px; color: var(--ink-2); max-width: 62ch; font-size: 16px; line-height: 1.55;}
 .lp-card a{color: var(--ink);}
 @media (min-width: 900px){.lp-grid.four{grid-template-columns: repeat(4, 1fr);}}
+
+/* ---- Phones: centred between the ribbon and the right edge, thumb-sized links, readable text ---- */
+@media (max-width:860px){
+  .lp-wrap{ left:0 !important; }
+  .foot{ padding-right:var(--pad) !important; }
+  .foot-cols a{ padding:12px 0; line-height:1.4; }
+  .foot-cols p{ font-size:15px; }
+  summary{ padding:12px 0; }
+  .lp-brand{ display:flex; align-items:center; min-height:44px; }
+  .foot-cols .footer-admin-link{ padding:12px 0; }
+  .lp-card p, .lp-faq p, details p, .lp-lede{ font-size:16px !important; line-height:1.55; }
+  .lp-card h3{ font-size:19px; }
+  .lp-actions a, .lp-cta{ min-height:48px; }
+}
 </style>
 </head>
 <body>

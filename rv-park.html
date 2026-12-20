@@ -789,6 +789,20 @@ body, body *, body *::before, body *::after { letter-spacing: -0.01em !important
 .lp-hero{ isolation:isolate; border-radius:24px; margin-top:12px; padding-left:clamp(24px,4vw,48px) !important; padding-right:clamp(24px,4vw,48px) !important; }
 .lp-hero::before{ z-index:-1 !important; background:linear-gradient(180deg, rgba(17,16,14,.35) 0%, rgba(17,16,14,.6) 55%, rgba(17,16,14,.9) 100%), url("/images/exterior-wide.jpg") center 40% / cover no-repeat !important; }
 
+
+/* ---- Phones: centred between the ribbon and the right edge, thumb-sized links, readable text ---- */
+@media (max-width:860px){
+  .lp-wrap{ left:0 !important; }
+  .foot{ padding-right:var(--pad) !important; }
+  .foot-cols a{ padding:12px 0; line-height:1.4; }
+  .foot-cols p{ font-size:15px; }
+  summary{ padding:12px 0; }
+  .lp-brand{ display:flex; align-items:center; min-height:44px; }
+  .foot-cols .footer-admin-link{ padding:12px 0; }
+  .lp-card p, .lp-faq p, details p, .lp-lede{ font-size:16px !important; line-height:1.55; }
+  .lp-card h3{ font-size:19px; }
+  .lp-actions a, .lp-cta{ min-height:48px; }
+}
 </style>
 </head>
 <body>
