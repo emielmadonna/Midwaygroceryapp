@@ -132,3 +132,30 @@ test('page loads sync only when the last check is stale', async () => {
   const result = await stale.service.syncIfStale();
   assert.equal(result.direction, 'check');
 });
+
+test('google connect keeps the sign-in when Google has not granted quota yet, then finds the listing on sync', async () => {
+  let connection = { providerKey: 'google_business', status: 'connecting', publicConfig: { pendingState: 'st' }, encryptedCredentials: {} };
+  let quota = false;
+  const store = {
+    async getProviderConnection() { return connection; },
+    async upsertProviderConnection(input) { connection = { ...connection, ...input }; return connection; },
+    async listStoreHours() { return week('8:00 AM', '7:00 PM'); },
+  };
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const fetchImpl = async url => {
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
+    if (!quota) return json({ error: { code: 429, message: "Quota exceeded for quota metric 'Requests'" } }, 429);
+    if (url.includes('/accounts') && !url.includes('/locations')) return json({ accounts: [{ name: 'accounts/1' }] });
+    if (url.includes('accounts/1/locations')) return json({ locations: [{ name: 'locations/9', title: 'Midway' }] });
+    return json({ name: 'locations/9', title: 'Midway', regularHours: toGoogleRegularHours(week('8:00 AM', '7:00 PM')) });
+  };
+  const service = createGoogleBusinessService({ store, env, fetchImpl });
+  const result = await service.completeAuth({ code: 'c', state: 'st', redirectUri: 'https://x/admin.html?provider=google' });
+  assert.equal(result.status, 'connected');
+  assert.match(result.warning, /approve/);
+  assert.ok(connection.encryptedCredentials.refreshTokenCiphertext);
+  quota = true;
+  const synced = await service.sync();
+  assert.equal(connection.externalLocationId, 'locations/9');
+  assert.equal(synced.direction, 'check');
+});
