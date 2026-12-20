@@ -9,6 +9,9 @@ AI assistant ("Ask Midway"). Node ESM, Express API, React admin (no TypeScript,
 no build framework beyond Vite). Deployed on Vercel; data in Supabase; the
 storefront is midwayplain.com (redirects to www).
 
+## UI design source
+The approved design canvas is saved in `design/canvas/` (desktop, phone, RV park and tent camping boards, plus `canvas.json`). The site matches it 1:1. Read `design/canvas/README.md` before changing the UI: it covers previewing a board next to the site and keeping the two in step.
+
 ## How to run / test / deploy
 - Tests: `npm test` (node:test). Build: `npm run build` (Vite). Both must pass before pushing.
 - Local API against the REAL prod DB with a test owner login: `npm run api:admin`

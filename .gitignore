@@ -39,3 +39,4 @@ reports/
 
 # Vendored MCP server build output must ship with the app
 !vendor/harborhub-mcp/dist/
+public/_canvascheck/
