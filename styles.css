@@ -2862,7 +2862,7 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   html.snap-home #root > header.hero{ min-height:0 !important; height:100svh; padding-bottom:var(--today-h, 150px); box-sizing:border-box; }
   html.snap-home #root > .today-screen{ min-height:0; padding:0; gap:0; scroll-snap-align:none; justify-content:flex-start; position:relative; z-index:3; margin-top:calc(-1 * var(--today-h, 150px)); background:transparent; pointer-events:none; }
   html.snap-home #root > .today-screen > .marquee{ display:none; }
-  html.snap-home #root > .today-screen > .today-cards{ background:transparent !important; width:min(100%, clamp(720px, 68vw, 1080px)); margin:0 auto; padding:0 var(--pad) clamp(16px, 3.2vh, 36px); gap:clamp(8px, 1vw, 14px) !important; pointer-events:auto; }
+  html.snap-home #root > .today-screen > .today-cards{ background:transparent !important; width:100%; margin:0; padding:0 var(--pad) clamp(16px, 3.2vh, 36px); gap:clamp(8px, 1vw, 14px) !important; pointer-events:auto; }
   html.snap-home #root > .today-screen .tc{ background:color-mix(in srgb, var(--bone) 86%, transparent) !important; -webkit-backdrop-filter:blur(18px) saturate(112%); backdrop-filter:blur(18px) saturate(112%); border:1px solid var(--rule) !important; border-radius:clamp(14px, 1.4vw, 20px) !important; padding:clamp(10px, 1.6vh, 18px) clamp(14px, 1.4vw, 22px) !important; box-shadow:none; }
   html.snap-home #root > .today-screen .tc-l{ font:600 clamp(11px, 1.3vh, 13px) var(--sans) !important; color:var(--mute) !important; margin-bottom:clamp(4px, .7vh, 8px); }
   html.snap-home #root > .today-screen .tc-v{ font-size:clamp(24px, 3.4vh, 36px) !important; }
