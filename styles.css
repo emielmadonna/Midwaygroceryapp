@@ -2852,7 +2852,7 @@ a.tc:hover .tc-go{ transform:translateX(4px); color:var(--ink); }
 .wiz .q-pay .pay-secure svg{ width:16px; height:16px; }
 
 /* ---- Home: one section per screen, snapping section to section ---- */
-html.snap-home { scroll-snap-type: y mandatory; scroll-padding-top: 0; }
+html.snap-home { scroll-snap-type: none; scroll-padding-top: 0; }
 html.snap-home #root > header,
 html.snap-home #root > section,
 html.snap-home #root > .today-screen { scroll-snap-align: start; scroll-margin-top: 0; min-height: 100vh; min-height: 100svh; }
@@ -2929,11 +2929,12 @@ html.snap-home #root > footer { scroll-snap-align: end; }
   .booking-section > .head p + p{ margin-top:12px !important; font-size:15px; }
 }
 /* Long sections scroll freely; the rest still snap one screen at a time. */
-html.snap-home.snap-free{ scroll-snap-type:y proximity; }
+html.snap-home.snap-free{ scroll-snap-type:none; }
 /* Touch screens: no snapping. Each section is still one screen tall, but iPhone Safari pulls back to the
    edge of any section taller than the screen (the Reserve map + booking panel), which felt like a lock. */
 @media (pointer:coarse){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:none; } }
-/* Mouse and trackpad: the section pager moves one screen per swipe; CSS snapping on top of it fights it. */
+/* Mouse and trackpad: plain native scrolling too. Even gentle snapping pulled short scrolls back to the
+   section's top, which felt stuck. Sections are still one screen tall. */
 @media (pointer:fine){ html.snap-home, html.snap-home.snap-free{ scroll-snap-type:none; } }
 
 /* ---- Coffee menu: one card; its "Menu" title is the drop-down that folds the menu out ---- */
