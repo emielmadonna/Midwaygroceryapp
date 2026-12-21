@@ -2593,38 +2593,45 @@ const useSectionPager = () => {
     // Our own glide between sections. The browser's smooth scroll fights scroll-snap (it can stall or
     // snap back, which felt like being locked), so snapping is paused while the glide runs.
     let glideRaf = 0;
+    let glideTo = null; // where the running glide will land; a swipe during it steps on from there
+    let glideId = 0;
+    let glideTimer = 0;
     const glide = (to) => {
       cancelAnimationFrame(glideRaf);
+      clearTimeout(glideTimer);
+      const id = ++glideId; // a newer glide takes over; the older one must not land or reset anything
+      glideTo = to;
       const from = window.scrollY;
       const dist = to - from;
       const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       html.style.scrollSnapType = 'none';
       html.style.scrollBehavior = 'auto';
-      const done = () => { html.style.scrollSnapType = ''; html.style.scrollBehavior = ''; };
+      const done = () => { glideTo = null; html.style.scrollSnapType = ''; html.style.scrollBehavior = ''; };
       if (reduce) { window.scrollTo(0, to); done(); return; }
       const dur = Math.min(700, Math.max(380, Math.abs(dist) * 0.6));
       const t0 = performance.now();
       const ease = t => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
       let finished = false;
-      const finish = () => { if (finished) return; finished = true; cancelAnimationFrame(glideRaf); window.scrollTo(0, to); done(); };
+      const finish = () => { if (finished || id !== glideId) return; finished = true; cancelAnimationFrame(glideRaf); window.scrollTo(0, to); done(); };
       const frame = (now) => {
-        if (finished) return;
+        if (finished || id !== glideId) return;
         const t = Math.min(1, (now - t0) / dur);
         window.scrollTo(0, from + dist * ease(t));
         if (t < 1) glideRaf = requestAnimationFrame(frame); else finish();
       };
       glideRaf = requestAnimationFrame(frame);
       // If frames stall (background tab, busy page), still land on the section.
-      window.setTimeout(finish, dur + 150);
+      glideTimer = window.setTimeout(finish, dur + 150);
     };
     // Returns true when it moved the page (so the caller cancels the native scroll).
     const step = (dir) => {
       const list = screens();
       if (!list.length) return false;
-      const y = window.scrollY;
+      // Mid-glide, count from where the glide lands, so quick repeated swipes each move one more screen.
+      const y = glideTo ?? window.scrollY;
       const vh = window.innerHeight;
       const max = html.scrollHeight - vh;
-      const tops = list.map(el => Math.round(el.getBoundingClientRect().top + y));
+      const tops = list.map(el => Math.round(el.getBoundingClientRect().top + window.scrollY)); // page positions: measure from where the page is now
       // The section whose top is at (or just above) the top of the screen.
       let i = 0;
       tops.forEach((t, k) => { if (t <= y + 2) i = k; });
@@ -2655,27 +2662,35 @@ const useSectionPager = () => {
     // sideways (e.g. over the Instagram row) can still page once it turns vertical.
     let gesturePaged = false;
     let lastAbs = 0;
+    let lastSign = 0;
+    let peak = 0;   // biggest delta of the swipe that paged
+    let trough = 0; // smallest delta since it started fading
     const onWheel = (e) => {
       const now = Date.now();
       const abs = Math.abs(e.deltaY);
-      // A trackpad keeps sending a fading tail after a swipe. A new swipe that starts inside that tail
-      // shows up as the deltas jumping back up: treat it as a new gesture instead of swallowing it.
-      const newSwipe = gesturePaged && now >= lockedUntil && abs > 6 && abs > lastAbs * 1.6;
-      const sameGesture = now - lastEvent < 180 && !newSwipe;
+      const sign = Math.sign(e.deltaY);
+      // A swipe moves one screen; the rest of it (a trackpad's fading tail) is swallowed. A new swipe is
+      // a pause of 180ms, the deltas jumping back up inside the tail, or a change of direction. It counts
+      // even while the page is still moving, so fast repeated swipes each move one more screen.
+      // "Rising" only counts once the paging swipe has clearly faded, so the ramp-up at the start of
+      // one long flick is never mistaken for several swipes.
+      if (gesturePaged) {
+        if (abs > peak && trough === 0) peak = abs;
+        else if (abs < peak * 0.6) trough = trough === 0 ? abs : Math.min(trough, abs);
+      }
+      const rising = gesturePaged && trough > 0 && abs > 6 && abs > trough * 2 && abs - trough > 8;
+      const turned = abs > 6 && sign !== 0 && lastSign !== 0 && sign !== lastSign;
+      if (now - lastEvent >= 180 || rising || turned) { gesturePaged = false; peak = 0; trough = 0; }
       lastEvent = now;
       lastAbs = abs;
-      if (!sameGesture) gesturePaged = false;
+      if (sign) lastSign = sign;
       if (e.ctrlKey || blocked()) return;
       if ((e.ctrlKey || e.metaKey) && e.target.closest?.('.siteplan')) return;
       if (innerCanScroll(e.target, e.deltaY)) return;
       if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) { if (gesturePaged) e.preventDefault(); return; }
-      // While a page move runs (a fixed 750ms, never extended: a steady trackpad stream used to keep
-      // extending it, which locked the page) and for the rest of that swipe, the page stays put.
-      if (now < lockedUntil || gesturePaged) {
-        e.preventDefault();
-        return;
-      }
-      if (step(e.deltaY > 0 ? 1 : -1)) { e.preventDefault(); lockedUntil = now + 750; gesturePaged = true; }
+      if (gesturePaged) { e.preventDefault(); return; }
+      if (step(sign > 0 ? 1 : -1)) { e.preventDefault(); gesturePaged = true; peak = abs; trough = 0; }
+      else if (glideTo != null) e.preventDefault(); // at the very top or bottom mid-glide: don't fight it
     };
     const onKey = (e) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || blocked()) return;
