@@ -2557,22 +2557,162 @@ const App = ({ initialBootstrap = null } = {}) => {
   );
 };
 
-// ─── Section-by-section layout ────────────────────────────────────────────
-// Each home section fills one screen (CSS: html.snap-home). Scrolling is the browser's own:
-// on a computer it settles gently on a section edge when you stop near one (proximity snap);
-// on phones it scrolls freely. No wheel or key handling here: custom paging fought fast
-// swipes, the trackpad's glide and anchor links (the Book Site button), so it was removed.
+// ─── Section-by-section scrolling ─────────────────────────────────────────
+// Each home section fills one screen (CSS: html.snap-home).
+// Computer: every wheel notch or trackpad swipe, and Arrow/Page/Space, moves one section. It
+// responds the instant you scroll and eases into place. A swipe that comes while the page is still
+// moving counts too and moves one more section, so fast scrolling up or down never gets dropped.
+// A section taller than the screen (the opened menu) is shown in screen-sized steps before moving on.
+// Links to a section (Book Site, the menu) use the same move, so they never fight it.
+// Phone: the browser's own gentle snapping (CSS); this script only handles those links.
+// The site map keeps pinch/⌘-scroll zoom, and scrollable panels and form fields keep their own scroll.
+const SCREEN_SELECTOR = '#root > header, #root > section, #root > .today-screen, #root > footer';
+// True when something under the pointer (the booking panel, a list) can still scroll in that direction.
+const innerCanScroll = (target, dy) => {
+  for (let el = target instanceof Element ? target : null; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    if (el.matches?.('textarea, select')) return true;
+    const oy = getComputedStyle(el).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+      if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
+    }
+  }
+  return false;
+};
+
 const useSectionPager = () => {
   useEffect(() => {
     const html = document.documentElement;
     html.classList.add('snap-home');
+    const screens = () => [...document.querySelectorAll(SCREEN_SELECTOR)].filter(el => el.offsetHeight > 0 && getComputedStyle(el).scrollSnapAlign !== 'none');
     // The hero shrinks by the Today block's height so both fit one desktop screen.
     const today = document.querySelector('.today-screen');
     const sizeToday = () => { if (today) html.style.setProperty('--today-h', `${today.offsetHeight}px`); };
     const resize = 'ResizeObserver' in window ? new ResizeObserver(sizeToday) : null;
     if (today) { sizeToday(); resize?.observe(today); }
+    const blocked = () => document.body.style.overflow === 'hidden' || document.querySelector('.mmenu.open, .mmenu[aria-hidden="false"]');
+    const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    // ---- The move: starts at full speed and eases into place (ease-out), so it answers at once.
+    let glideRaf = 0, glideTimer = 0, glideId = 0;
+    let glideTo = null; // where the running move lands; input during it steps on from there
+    const stopGlide = () => { glideId++; cancelAnimationFrame(glideRaf); clearTimeout(glideTimer); glideTo = null; html.style.scrollBehavior = ''; };
+    const glide = (to) => {
+      stopGlide();
+      const id = glideId;
+      glideTo = to;
+      html.style.scrollBehavior = 'auto';
+      const from = window.scrollY, dist = to - from;
+      const land = () => { if (id !== glideId) return; window.scrollTo(0, to); glideTo = null; html.style.scrollBehavior = ''; };
+      if (reduceMotion() || Math.abs(dist) < 2) { land(); return; }
+      const dur = Math.min(620, Math.max(420, Math.abs(dist) * 0.45));
+      const t0 = performance.now();
+      const ease = t => 1 - Math.pow(1 - t, 3);
+      const frame = (now) => {
+        if (id !== glideId) return;
+        const t = Math.min(1, (now - t0) / dur);
+        window.scrollTo(0, from + dist * ease(t));
+        if (t < 1) glideRaf = requestAnimationFrame(frame); else land();
+      };
+      glideRaf = requestAnimationFrame(frame);
+      glideTimer = window.setTimeout(land, dur + 150); // lands even if frames stall
+    };
+
+    // ---- Where one step goes. Returns true when it moved the page.
+    const step = (dir) => {
+      const list = screens();
+      if (!list.length) return false;
+      const y = glideTo ?? window.scrollY; // mid-move, count from where the move lands
+      const vh = window.innerHeight;
+      const max = html.scrollHeight - vh;
+      const tops = list.map(el => Math.round(el.getBoundingClientRect().top + window.scrollY));
+      let i = 0;
+      tops.forEach((t, k) => { if (t <= y + 2) i = k; });
+      const top = tops[i];
+      const bottom = i + 1 < list.length ? tops[i + 1] : Math.max(top + list[i].offsetHeight, max + vh);
+      const near = vh * 0.25;
+      const go = (target) => {
+        const to = Math.max(0, Math.min(Math.round(target), max));
+        if (Math.abs(to - y) < 2) return false;
+        glide(to);
+        return true;
+      };
+      if (dir > 0) {
+        if (y + vh < bottom - near) { const t = y + vh * 0.85; return go(bottom - vh - t < near ? bottom - vh : t); }
+        return i + 1 < list.length ? go(tops[i + 1]) : go(max);
+      }
+      if (y > top + near) { const t = y - vh * 0.85; return go(t - top < near ? top : t); }
+      if (y > top + 2) return go(top);
+      if (i === 0) return false;
+      return go(Math.max(tops[i - 1], top - vh));
+    };
+
+    // ---- Wheel and trackpad. One swipe = one section; the rest of that swipe (a trackpad's fading
+    // tail) is swallowed. A new swipe is a 180ms pause, the deltas jumping back up after the last swipe
+    // faded, or a change of direction, and it counts even mid-move.
+    let lastEvent = 0, lastAbs = 0, lastSign = 0, gesturePaged = false, peak = 0, trough = 0;
+    const onWheel = (e) => {
+      const now = Date.now();
+      const abs = Math.abs(e.deltaY);
+      const sign = Math.sign(e.deltaY);
+      if (gesturePaged) {
+        if (abs > peak && trough === 0) peak = abs;
+        else if (abs < peak * 0.6) trough = trough === 0 ? abs : Math.min(trough, abs);
+      }
+      const rising = gesturePaged && trough > 0 && abs > 6 && abs > trough * 2 && abs - trough > 8;
+      const turned = abs > 6 && sign !== 0 && lastSign !== 0 && sign !== lastSign;
+      if (now - lastEvent >= 180 || rising || turned) { gesturePaged = false; peak = 0; trough = 0; }
+      lastEvent = now; lastAbs = abs; if (sign) lastSign = sign;
+      if (e.ctrlKey || e.metaKey || blocked()) return; // pinch / ⌘-scroll zoom the map; open menu scrolls itself
+      if (innerCanScroll(e.target, e.deltaY)) return;
+      if (abs < Math.abs(e.deltaX)) { if (gesturePaged) e.preventDefault(); return; }
+      if (gesturePaged) { e.preventDefault(); return; }
+      if (!sign) return;
+      if (step(sign)) { e.preventDefault(); gesturePaged = true; peak = abs; trough = 0; }
+      else if (glideTo != null) e.preventDefault();
+    };
+
+    // ---- Keys: one press = one section (held keys don't race ahead).
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || blocked()) return;
+      if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"], .siteplan, .book-form')) return;
+      const dir = ['ArrowDown', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey) ? 1
+        : ['ArrowUp', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey) ? -1 : 0;
+      if (!dir) return;
+      if (e.repeat && glideTo != null) { e.preventDefault(); return; }
+      if (step(dir)) e.preventDefault();
+    };
+
+    // ---- Links to a section (Book Site, the nav, the menu): the same smooth move, never a fight.
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest?.('a[href^="#"]');
+      if (!a) return;
+      const id = a.getAttribute('href').slice(1);
+      const target = id ? document.getElementById(id) : null;
+      if (!target && id !== 'top') return;
+      e.preventDefault();
+      history.replaceState(null, '', `#${id}`);
+      // Let the menu finish closing (it unlocks the page) before measuring.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const max = html.scrollHeight - window.innerHeight;
+        const to = target ? Math.round(target.getBoundingClientRect().top + window.scrollY) : 0;
+        glide(Math.max(0, Math.min(to, max)));
+      }));
+    };
+    // Grabbing the scrollbar or touching the screen takes over from a move in progress.
+    const onGrab = () => { if (glideTo != null) stopGlide(); };
+
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    window.addEventListener('pointerdown', onGrab, { passive: true });
     return () => {
+      stopGlide();
       resize?.disconnect();
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+      window.removeEventListener('pointerdown', onGrab);
       html.classList.remove('snap-home');
     };
   }, []);
