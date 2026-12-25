@@ -22,17 +22,19 @@ The live site (`src/midway.jsx` + `styles.css`) matches these boards 1:1 at 1280
 ## One section per screen
 
 The home page shows one section per screen:
-- each section fills the screen and snaps into place;
-- on desktop, a small scroll, Arrow, Page Up/Down or Space moves to the next section.
+- the page follows the scroll, and when you stop between two sections it glides to the one you were heading for;
+- one swipe, Arrow, Page Up/Down or Space moves at most one section;
+- a section taller than the screen scrolls freely until its end, so nothing is ever out of reach.
 
 The code:
-- `useSectionPager` in `src/midway.jsx` does the paging;
+- `useSectionPager` in `src/midway.jsx` does the scrolling on desktop, with the stopping rules in `src/lib/section-scroll.js`;
+- on phone it is the browser's own scroll snapping;
 - the CSS is in `styles.css` under `html.snap-home`.
 
 On the boards, a screen is a fixed 900px (desktop) or 844px (phone), and the CSS for that lives in the boards' `#root > section` rules. When you add a section:
 - keep it to one screen;
 - on desktop, check it at 1280x900;
-- on phone, booking and Find us are allowed to run taller, and the pager scrolls through them.
+- on phone, booking and Find us are allowed to run taller, and they scroll freely inside.
 
 ## Editing the UI next time
 
